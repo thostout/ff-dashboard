@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Roster from "./Roster";
 
 type Health = { status: string; time: string };
 
@@ -8,17 +9,23 @@ function App() {
 
   useEffect(() => {
     fetch("http://localhost:3001/api/health")
-      .then((res) => res.json())
+      .then((res) => {
+        // Same rule as Roster.tsx: a 4xx/5xx reply doesn't throw by itself.
+        if (!res.ok) throw new Error(`Server returned ${res.status}`);
+        return res.json();
+      })
       .then(setHealth)
       .catch((err) => setError(err.message));
-
   }, []);
 
 return (
     <div>
       <h1>Fantasy Copilot</h1>
       {error && <p>Error: {error}</p>}
-      {health ? <p>Server says: {health.status} at {health.time}</p> : <p>Loading...</p>}
+      {/* Show "Loading..." only while we're still waiting, not after an error. */}
+      {health ? <p>Server says: {health.status} at {health.time}</p> : !error && <p>Loading...</p>}
+      <h2>My roster</h2>
+      <Roster />
     </div>
   );
 }
