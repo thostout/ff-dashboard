@@ -25,23 +25,22 @@ const SEASON = process.env.ESPN_SEASON ?? "2026";
 // The _ in 10_000 is just a digit separator, same as Python's 10_000.
 const TIMEOUT_MS = 10_000;
 
-// `export` lets other files import this. `async` means it waits on the network
-// and returns a promise, so callers must `await` it.
-export async function fetchLeague() {
+// The shared helper every ESPN request goes through. Not exported, so only
+// this file can call it. `query` is the part of the URL after the `?`,
+// which picks the "views" (which slices of data ESPN sends back).
+//
+// Return type `Promise<unknown>`: "eventually gives back something whose
+// shape we haven't checked yet". The parsers (roster.ts, matchup.ts) check it.
+async function fetchEspn(query: string): Promise<unknown> {
   // Config comes from server/.env (loaded by the --env-file flag in `npm run dev`).
   const leagueId = requireEnv("ESPN_LEAGUE_ID");
-  const teamId = requireEnv("ESPN_TEAM_ID");
   const swid = requireEnv("ESPN_SWID");
   const s2 = requireEnv("ESPN_S2");
 
-  // Same URL your browser used, trimmed to the two "views" we need:
-  //   mRoster = players on each roster, mTeam = team names/records.
-  // rosterForTeamId asks ESPN to attach the full roster to YOUR team.
   // The backticks make a template string (Python f-string): ${x} inserts x.
   const url =
     `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/${SEASON}` +
-    `/segments/0/leagues/${leagueId}` +
-    `?rosterForTeamId=${teamId}&view=mRoster&view=mTeam`;
+    `/segments/0/leagues/${leagueId}?${query}`;
 
   // The two cookies are how ESPN knows the request is from you.
   // `signal` cancels the request if ESPN takes longer than TIMEOUT_MS.
@@ -61,4 +60,20 @@ export async function fetchLeague() {
   }
 
   return await res.json();
+}
+
+// `export` lets other files import these. `async` means they wait on the
+// network and return a promise, so callers must `await` them.
+
+// Roster data: mRoster = players on each roster, mTeam = team names/records.
+// rosterForTeamId asks ESPN to attach the full roster to YOUR team.
+export async function fetchLeague() {
+  const teamId = requireEnv("ESPN_TEAM_ID");
+  return fetchEspn(`rosterForTeamId=${teamId}&view=mRoster&view=mTeam`);
+}
+
+// Matchup data: mMatchupScore + mScoreboard = this week's games and scores,
+// mTeam = team names so we can show who you're playing.
+export async function fetchMatchup() {
+  return fetchEspn("view=mMatchupScore&view=mScoreboard&view=mTeam");
 }
