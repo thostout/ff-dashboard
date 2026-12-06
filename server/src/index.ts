@@ -1,8 +1,9 @@
 // index.ts — the Express server. It defines the routes the React app calls.
 import express from "express";
 import cors from "cors";
-import { fetchLeague } from "./espn.js";
+import { fetchLeague, fetchMatchup } from "./espn.js";
 import { extractRosterNames } from "./roster.js";
+import { extractMatchup } from "./matchup.js";
 
 const app = express();
 
@@ -45,6 +46,29 @@ app.get("/api/roster", async (_req, res) => {
     // which tells you the problem is upstream, not in our code.
     console.error(err);
     res.status(502).json({ error: "Couldn't get roster from ESPN" });
+  }
+});
+
+// Route 3: your matchup this week.
+// Returns { matchup: {...} }, or { matchup: null } when you have no game
+// (playoffs not scheduled yet, eliminated, season over). "No game" is a
+// normal answer, so it's a 200 (success), not an error.
+// Same structure as /api/roster: fetch, parse, reply, catch failures.
+app.get("/api/matchup", async (_req, res) => {
+  try {
+    const data = await fetchMatchup();
+    const myTeamId = Number(process.env.ESPN_TEAM_ID);
+    const matchup = extractMatchup(data, myTeamId);
+
+    // Wrapping it in { matchup } (not sending the object or null bare) means
+    // the reply is always an object with the same key. The web app checks
+    // body.matchup either way, and we can add fields later without breaking it.
+    res.json({ matchup });
+  } catch (err) {
+    // ESPN down, timeout, bad cookies, or malformed data. Details go to the
+    // server log only; the browser gets a generic message.
+    console.error(err);
+    res.status(502).json({ error: "Couldn't get matchup from ESPN" });
   }
 });
 

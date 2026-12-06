@@ -9,13 +9,8 @@
 // a confusing "Cannot read properties of undefined" crash. With them, we get
 // an error that says what was missing.
 
-// Small helper: is `x` a plain object (dict-like), not null or an array?
-// Python analogy: isinstance(x, dict).
-// The `x is Record<string, unknown>` return type is a "type guard": when it
-// returns true, TypeScript then treats x as an object we can read keys from.
-function isObject(x: unknown): x is Record<string, unknown> {
-  return typeof x === "object" && x !== null && !Array.isArray(x);
-}
+// isObject(x) = "is x a dict-like object?" Shared helper, see json.ts.
+import { isObject } from "./json.js";
 
 // `data: unknown` is deliberate. `unknown` means "could be anything; prove
 // what it is before using it". That forces the checks below. (The old code
