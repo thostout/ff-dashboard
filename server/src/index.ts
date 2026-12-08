@@ -7,6 +7,8 @@ import { extractMatchup } from "./matchup.js";
 import { openDb } from "./db.js";
 import { getLastRefresh, getMyRoster } from "./store.js";
 import { findByeConflicts } from "./conflicts.js";
+import { checkLineup } from "./lineupCheck.js";
+import { isStale } from "./freshness.js";
 
 const app = express();
 
@@ -39,7 +41,8 @@ function loadMyRoster(res: Response) {
 
   // .env values are always strings, but ESPN's team ids are numbers,
   // so convert. ("12" === 12 is false in JS.)
-  const roster = getMyRoster(db, Number(process.env.ESPN_TEAM_ID));
+  // Passing the refresh's week adds each player's game that week.
+  const roster = getMyRoster(db, Number(process.env.ESPN_TEAM_ID), last.scoringPeriod);
 
   // null = your team id isn't in the league. That's a setup mistake on our
   // side, so 500 ("server error") with a hint about where to look.
@@ -50,8 +53,19 @@ function loadMyRoster(res: Response) {
   return { roster, last };
 }
 
+// The current week (= the week of the last refresh), or null after sending an
+// error. Without it we can't tell which games/byes are ahead, so we say so
+// instead of guessing. Used by the routes that need "this week".
+function requireWeek(last: { scoringPeriod: number | null }, res: Response): number | null {
+  if (last.scoringPeriod === null) {
+    res.status(500).json({ error: "Current week unknown. Try `npm run refresh` again" });
+  }
+  return last.scoringPeriod;
+}
+
 // Route 2: your roster, one row per player:
-//   { players: [{ name, position, nflTeam, byeWeek, slot }, ...], currentWeek, lastRefreshed }
+//   { players: [{ name, position, nflTeam, byeWeek, slot, injuryStatus,
+//                 opponent, isHome, kickoff }, ...], currentWeek, lastRefreshed }
 // No `async`: node:sqlite is synchronous (no waiting on a network).
 app.get("/api/roster", (_req, res) => {
   try {
@@ -73,26 +87,47 @@ app.get("/api/roster", (_req, res) => {
   }
 });
 
-// Route 4: bye-week problems for this week and later.
+// Route 4: bye-week problems for UPCOMING weeks (next week and later).
+// This week's byes are covered by /api/lineup-check, so they aren't repeated here.
 //   { currentWeek: 13, weeks: [{ week, onBye, startersOnBye, uncoveredPositions }] }
 // weeks: [] is the normal "no problems" answer, not an error.
 app.get("/api/byes", (_req, res) => {
   try {
     const loaded = loadMyRoster(res);
     if (!loaded) return;
+    const currentWeek = requireWeek(loaded.last, res);
+    if (currentWeek === null) return;
 
-    // "Current week" = the week of the last refresh. If ESPN didn't tell us,
-    // we can't know which byes are still ahead, so say so instead of guessing.
-    const currentWeek = loaded.last.scoringPeriod;
-    if (currentWeek === null) {
-      res.status(500).json({ error: "Current week unknown. Try `npm run refresh` again" });
-      return;
-    }
-
-    res.json({ currentWeek, weeks: findByeConflicts(loaded.roster, currentWeek) });
+    res.json({ currentWeek, weeks: findByeConflicts(loaded.roster, currentWeek + 1) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Couldn't read bye weeks from the database" });
+  }
+});
+
+// Route 5: the "Saturday check" for THIS week (Step 5.5).
+//   { week, flags: [{ player, reason, label }], uncoveredPositions, lastRefreshed, stale }
+// flags: [] = every starter is set to play. `stale: true` = the data is over
+// 12 hours old, so injury news may have changed since.
+app.get("/api/lineup-check", (_req, res) => {
+  try {
+    const loaded = loadMyRoster(res);
+    if (!loaded) return;
+    const week = requireWeek(loaded.last, res);
+    if (week === null) return;
+
+    // The ROUTE reads the real clock and hands it to the pure functions.
+    // Keeping `new Date()` out here at the edge is what lets checkLineup and
+    // isStale be tested with any pretend time.
+    const now = new Date();
+    res.json({
+      ...checkLineup(loaded.roster, week, now), // week, flags, uncoveredPositions
+      lastRefreshed: loaded.last.finishedAt,
+      stale: isStale(loaded.last.finishedAt, now),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Couldn't run the lineup check" });
   }
 });
 

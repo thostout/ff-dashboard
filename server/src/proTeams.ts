@@ -42,3 +42,63 @@ export function extractProTeams(data: unknown): ProTeam[] {
   if (teams.length === 0) throw new Error("ESPN schedule response had no NFL teams");
   return teams;
 }
+
+// --- Games (Step 5.5) -----------------------------------------------------
+// The same response also lists every NFL game, per team, per week:
+//   proTeams[i].proGamesByScoringPeriod = {
+//     "13": [{ date: 1796580000000, homeProTeamId: 19, awayProTeamId: 25, ... }],
+//     ...
+//   }
+// `date` is a timestamp in MILLISECONDS since Jan 1 1970 (how JS stores time;
+// Python's time.time() is the same idea in seconds).
+
+// One NFL team's game in one week.
+export type ProGame = {
+  proTeamId: number;
+  week: number;
+  opponentId: number;
+  isHome: boolean; // true = home game ("vs SEA"), false = away ("@ SEA")
+  kickoff: string; // ISO time, e.g. "2026-12-06T18:00:00.000Z"
+};
+
+// Returns one row per (team, week) that has a game. A week with no row for a
+// team = that team is on bye. Unlike extractProTeams, a single bad game is
+// skipped instead of throwing: game times are extra info, and one odd entry
+// shouldn't block the whole refresh.
+export function extractProGames(data: unknown): ProGame[] {
+  const list = isObject(data) && isObject(data.settings) ? data.settings.proTeams : undefined;
+  if (!Array.isArray(list)) {
+    throw new Error("ESPN schedule response had no settings.proTeams list");
+  }
+
+  const games: ProGame[] = [];
+  for (const t of list) {
+    const teamId = isObject(t) ? numberOrNull(t.id) : null;
+    if (!isObject(t) || teamId === null || teamId === 0) continue;
+    if (!isObject(t.proGamesByScoringPeriod)) continue; // no schedule for this team
+
+    // Object.entries turns { "13": [...] } into [["13", [...]]],
+    // like Python's dict.items().
+    for (const [weekKey, weekGames] of Object.entries(t.proGamesByScoringPeriod)) {
+      const week = Number(weekKey);
+      // Only the first game counts (NFL teams play at most once a week).
+      const g = Array.isArray(weekGames) ? weekGames[0] : undefined;
+      if (!isObject(g) || Number.isNaN(week)) continue;
+
+      const date = numberOrNull(g.date);
+      const home = numberOrNull(g.homeProTeamId);
+      const away = numberOrNull(g.awayProTeamId);
+      if (date === null || home === null || away === null) continue; // skip malformed
+
+      games.push({
+        proTeamId: teamId,
+        week,
+        // If we're the home team, the opponent is the away team, and vice versa.
+        opponentId: home === teamId ? away : home,
+        isHome: home === teamId,
+        kickoff: new Date(date).toISOString(),
+      });
+    }
+  }
+  return games;
+}

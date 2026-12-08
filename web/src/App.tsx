@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Roster from "./Roster";
 import Matchup from "./Matchup";
 import ByeAlerts from "./ByeAlerts";
+import LineupCheck from "./LineupCheck";
 
 type Health = { status: string; time: string };
 
@@ -26,9 +27,12 @@ return (
       {error && <p>Error: {error}</p>}
       {/* Show "Loading..." only while we're still waiting, not after an error. */}
       {health ? <p>Server says: {health.status} at {health.time}</p> : !error && <p>Loading...</p>}
+      {/* Most actionable first: what to fix in your lineup this week. */}
+      <h2>This week's lineup check</h2>
+      <LineupCheck />
       <h2>This week's matchup</h2>
       <Matchup />
-      <h2>Bye weeks</h2>
+      <h2>Upcoming byes</h2>
       <ByeAlerts />
       <h2>My roster</h2>
       <Roster />

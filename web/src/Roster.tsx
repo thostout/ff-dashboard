@@ -7,6 +7,7 @@
 // loading, error, empty, and success.
 import { useEffect, useState } from "react";
 import type { RosterRow, Slot } from "./types";
+import { formatKickoff, formatOpponent, statusBadge } from "./format";
 
 // What to print in the Slot column.
 const SLOT_LABEL: Record<Slot, string> = { starter: "Starter", bench: "Bench", ir: "IR" };
@@ -78,8 +79,10 @@ export default function Roster() {
         <thead>
           <tr>
             <th>Name</th>
+            <th>Status</th>
             <th>Pos</th>
             <th>NFL</th>
+            <th>Game</th>
             <th>Bye</th>
             <th>Slot</th>
           </tr>
@@ -87,6 +90,7 @@ export default function Roster() {
         <tbody>
           {players.map((p) => {
             const onByeNow = currentWeek !== null && p.byeWeek === currentWeek;
+            const badge = statusBadge(p.injuryStatus); // "Q", "OUT", ... or null if healthy
             return (
               // `key` helps React track list items; names are unique on a roster.
               // className adds the red "on-bye" style only when it applies.
@@ -94,9 +98,16 @@ export default function Roster() {
               // reserved word in JavaScript, like in Python.)
               <tr key={p.name} className={onByeNow ? "on-bye" : undefined}>
                 <td>{p.name}</td>
+                {/* `badge && <span>` renders nothing when badge is null. */}
+                <td>{badge && <span className="badge">{badge}</span>}</td>
                 <td>{p.position ?? "?"}</td>
                 {/* "FA" = free agent: released, not on any NFL team */}
                 <td>{p.nflTeam ?? "FA"}</td>
+                {/* "@ NYG Sun 1:00 PM", or "—" on a bye */}
+                <td>
+                  {formatOpponent(p)}
+                  {p.kickoff && ` ${formatKickoff(p.kickoff)}`}
+                </td>
                 <td>{onByeNow ? "BYE" : (p.byeWeek ?? "—")}</td>
                 <td>{SLOT_LABEL[p.slot]}</td>
               </tr>
