@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "tsx watch --include .env --env-file=.env src/index.ts",
+    "refresh": "tsx --env-file=.env scripts/refresh.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

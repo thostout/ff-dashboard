@@ -1,6 +1,6 @@
 // espn.ts — the ONLY file that knows how to talk to ESPN.
-// Routes in index.ts call fetchLeague() and never touch ESPN details directly.
-// (Python analogy: a helper module you `from espn import fetch_league`.)
+// Other files call fetchAllRosters() / fetchMatchup() and never touch ESPN
+// details directly. (Python analogy: a helper module you `from espn import ...`.)
 
 // Reads one environment variable and crashes loudly if it's missing.
 // Without this, a typo gives `undefined`, which silently ends up in the URL
@@ -65,11 +65,11 @@ async function fetchEspn(query: string): Promise<unknown> {
 // `export` lets other files import these. `async` means they wait on the
 // network and return a promise, so callers must `await` them.
 
-// Roster data: mRoster = players on each roster, mTeam = team names/records.
-// rosterForTeamId asks ESPN to attach the full roster to YOUR team.
-export async function fetchLeague() {
-  const teamId = requireEnv("ESPN_TEAM_ID");
-  return fetchEspn(`rosterForTeamId=${teamId}&view=mRoster&view=mTeam`);
+// EVERY team's roster, for the database refresh (scripts/refresh.ts).
+// mRoster = players on each roster, mTeam = team names/records.
+// We checked: this returns all 12 teams' players in one request.
+export async function fetchAllRosters() {
+  return fetchEspn("view=mRoster&view=mTeam");
 }
 
 // Matchup data: mMatchupScore + mScoreboard = this week's games and scores,
