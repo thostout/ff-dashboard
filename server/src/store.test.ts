@@ -8,7 +8,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "./db.js";
 import { saveLeague, recordRefreshFailure, getLastRefresh, getMyRoster } from "./store.js";
 import type { League, Player } from "./league.js";
-import type { ProTeam } from "./proTeams.js";
+import type { ProTeam, ProGame } from "./proTeams.js";
 
 // --- Fixtures -----------------------------------------------------------
 const player = (id: number, fullName: string): Player => ({
@@ -43,6 +43,16 @@ const PRO_TEAMS: ProTeam[] = [
   { id: 22, abbrev: "ARI", name: "Cardinals", byeWeek: 14 },
 ];
 
+// Week 13: KC hosts ARI, Sunday 1 PM Eastern. (No week-14 rows: ARI's bye.)
+const KICKOFF = "2026-12-06T18:00:00.000Z";
+const PRO_GAMES: ProGame[] = [
+  { proTeamId: 12, week: 13, opponentId: 22, isHome: true, kickoff: KICKOFF },
+  { proTeamId: 22, week: 13, opponentId: 12, isHome: false, kickoff: KICKOFF },
+];
+
+// Bundles a league with the NFL teams and games above into a Snapshot.
+const snap = (league: League) => ({ league, proTeams: PRO_TEAMS, proGames: PRO_GAMES });
+
 const START = new Date("2026-12-06T20:00:00Z");
 
 // Counts rows in a table, so tests can check nothing was duplicated.
@@ -64,13 +74,13 @@ describe("store", () => {
   });
 
   it("saves a league and reads a roster back, sorted A-Z", () => {
-    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    saveLeague(db, snap(sampleLeague()), START);
     expect(names(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
     expect(names(db, 2)).toEqual(["Bo Kicker"]);
   });
 
   it("returns null for an unknown team and [] for an empty one", () => {
-    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    saveLeague(db, snap(sampleLeague()), START);
     expect(names(db, 999)).toBeNull();
     expect(names(db, 3)).toEqual([]);
   });
@@ -80,13 +90,13 @@ describe("store", () => {
   });
 
   it("replaces the snapshot on each save (no duplicates, dropped players gone)", () => {
-    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    saveLeague(db, snap(sampleLeague()), START);
 
     // Second refresh: team 1 dropped Zed.
     const next = sampleLeague();
     next.players = next.players.filter((p) => p.id !== 100);
     next.rosterSlots = next.rosterSlots.filter((s) => s.playerId !== 100);
-    saveLeague(db, next, PRO_TEAMS, START);
+    saveLeague(db, snap(next), START);
 
     expect(names(db, 1)).toEqual(["Amy Receiver"]);
     expect(count(db, "teams")).toBe(3);
@@ -96,7 +106,7 @@ describe("store", () => {
 
   // The most important test: proves the transaction protects good data.
   it("rolls back a failed save, keeping the old data untouched", () => {
-    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    saveLeague(db, snap(sampleLeague()), START);
 
     // A broken snapshot: a roster slot pointing at player 999, who isn't in
     // the players list. The foreign key makes that insert fail AFTER the
@@ -109,7 +119,7 @@ describe("store", () => {
     const broken = sampleLeague();
     broken.rosterSlots.unshift({ teamId: 1, playerId: 999, lineupSlotId: 2 });
 
-    expect(() => saveLeague(db, broken, PRO_TEAMS, START)).toThrow("FOREIGN KEY");
+    expect(() => saveLeague(db, snap(broken), START)).toThrow("FOREIGN KEY");
 
     // Old data is all still there, and no new "success" log row was added.
     expect(names(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
@@ -120,7 +130,7 @@ describe("store", () => {
   it("getLastRefresh: null before any refresh, then the latest success", () => {
     expect(getLastRefresh(db)).toBeNull();
 
-    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    saveLeague(db, snap(sampleLeague()), START);
     const last = getLastRefresh(db);
     expect(last?.scoringPeriod).toBe(13);
     // toMatch checks a string against a regex: here, "looks like an ISO date".
@@ -128,7 +138,7 @@ describe("store", () => {
   });
 
   it("logs failures without touching data, and ignores them in getLastRefresh", () => {
-    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    saveLeague(db, snap(sampleLeague()), START);
     const before = getLastRefresh(db);
 
     recordRefreshFailure(db, START, "ESPN request failed with status 401");
@@ -142,7 +152,7 @@ describe("store", () => {
   it("stores names with quote marks safely (placeholders, not string-gluing)", () => {
     const league = sampleLeague();
     league.players[0] = player(100, "D'Andre O'Malley");
-    saveLeague(db, league, PRO_TEAMS, START);
+    saveLeague(db, snap(league), START);
     expect(names(db, 1)).toContain("D'Andre O'Malley");
   });
 
@@ -154,7 +164,7 @@ describe("store", () => {
       const league = sampleLeague();
       league.players.push(
         { ...player(102, "Ben Bench"), position: "TE", proTeamId: 22 },
-        { ...player(103, "Ivy Injured"), proTeamId: 22 },
+        { ...player(103, "Ivy Injured"), proTeamId: 22, injuryStatus: "OUT" },
         { ...player(104, "Una Known"), proTeamId: 99 },
       );
       league.rosterSlots.push(
@@ -165,27 +175,51 @@ describe("store", () => {
       return league;
     }
 
-    it("joins each player to their NFL team and bye week; starters, bench, IR, then A-Z", () => {
-      saveLeague(db, mixedLeague(), PRO_TEAMS, START);
+    // Game fields when no week is given (or the team doesn't play).
+    const NO_GAME = { opponent: null, isHome: null, kickoff: null };
+
+    it("joins each player to their NFL team, bye week, and injury; starters, bench, IR, then A-Z", () => {
+      saveLeague(db, snap(mixedLeague()), START);
+      // No week passed -> game fields are null. `...NO_GAME` copies them in.
       expect(getMyRoster(db, 1)).toEqual([
-        { name: "Amy Receiver", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter" },
-        { name: "Una Known", position: "RB", nflTeam: null, byeWeek: null, slot: "starter" },
-        { name: "Zed Back", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter" },
-        { name: "Ben Bench", position: "TE", nflTeam: "ARI", byeWeek: 14, slot: "bench" },
-        { name: "Ivy Injured", position: "RB", nflTeam: "ARI", byeWeek: 14, slot: "ir" },
+        { name: "Amy Receiver", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
+        { name: "Una Known", position: "RB", nflTeam: null, byeWeek: null, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
+        { name: "Zed Back", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
+        { name: "Ben Bench", position: "TE", nflTeam: "ARI", byeWeek: 14, slot: "bench", injuryStatus: "ACTIVE", ...NO_GAME },
+        { name: "Ivy Injured", position: "RB", nflTeam: "ARI", byeWeek: 14, slot: "ir", injuryStatus: "OUT", ...NO_GAME },
       ]);
     });
 
+    it("adds the week's game: opponent, home/away, kickoff", () => {
+      saveLeague(db, snap(mixedLeague()), START);
+      const roster = getMyRoster(db, 1, 13);
+      // Small helper: find one player's row by name.
+      const row = (name: string) => roster?.find((r) => r.name === name);
+
+      expect(row("Amy Receiver")).toMatchObject({ opponent: "ARI", isHome: true, kickoff: KICKOFF });
+      expect(row("Ben Bench")).toMatchObject({ opponent: "KC", isHome: false, kickoff: KICKOFF });
+      // NFL team unknown -> no game info, but the player is still listed (LEFT JOIN).
+      expect(row("Una Known")).toMatchObject(NO_GAME);
+    });
+
+    it("has no game info for a team on bye that week", () => {
+      saveLeague(db, snap(mixedLeague()), START);
+      // Week 14: ARI's bye, and there are no week-14 rows at all in PRO_GAMES.
+      const ben = getMyRoster(db, 1, 14)?.find((r) => r.name === "Ben Bench");
+      expect(ben).toMatchObject({ byeWeek: 14, ...NO_GAME });
+    });
+
     it("returns null for an unknown team and [] for an empty one", () => {
-      saveLeague(db, mixedLeague(), PRO_TEAMS, START);
+      saveLeague(db, snap(mixedLeague()), START);
       expect(getMyRoster(db, 999)).toBeNull();
       expect(getMyRoster(db, 3)).toEqual([]);
     });
 
-    it("replaces NFL teams on each save (no duplicates)", () => {
-      saveLeague(db, sampleLeague(), PRO_TEAMS, START);
-      saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    it("replaces NFL teams and games on each save (no duplicates)", () => {
+      saveLeague(db, snap(sampleLeague()), START);
+      saveLeague(db, snap(sampleLeague()), START);
       expect(count(db, "pro_teams")).toBe(2);
+      expect(count(db, "pro_games")).toBe(2);
     });
   });
 });

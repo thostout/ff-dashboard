@@ -5,10 +5,8 @@
 //   - plain small text: only bench players on bye (no action needed)
 //   - "all clear" message when there's nothing ahead
 import { useEffect, useState } from "react";
-import type { ByeWeek, RosterRow } from "./types";
-
-// "Trey McBride (TE, ARI)"
-const describe = (p: RosterRow) => `${p.name} (${p.position ?? "?"}, ${p.nflTeam ?? "FA"})`;
+import type { ByeWeek } from "./types";
+import { describePlayer } from "./format";
 
 // "this week" / "next week" / "week 16"
 function weekLabel(week: number, currentWeek: number): string {
@@ -53,7 +51,7 @@ export default function ByeAlerts() {
           return (
             <p key={w.week}>
               <small>
-                {label}: bench only on bye: {w.onBye.map(describe).join(", ")}. No lineup change needed.
+                {label}: bench only on bye: {w.onBye.map(describePlayer).join(", ")}. No lineup change needed.
               </small>
             </p>
           );
@@ -71,7 +69,7 @@ export default function ByeAlerts() {
               </div>
             ))}
             {w.startersOnBye.length > 0 && (
-              <div>Starting but on bye: {w.startersOnBye.map(describe).join(", ")}</div>
+              <div>Starting but on bye: {w.startersOnBye.map(describePlayer).join(", ")}</div>
             )}
           </div>
         );

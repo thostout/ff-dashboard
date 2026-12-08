@@ -8,7 +8,18 @@ import type { RosterRow } from "./store.js";
 function p(name: string, extra: Partial<RosterRow> = {}): RosterRow {
   // Partial<RosterRow> = "a RosterRow where every field is optional",
   // so a test passes only the fields it cares about.
-  return { name, position: "RB", nflTeam: "KC", byeWeek: 10, slot: "starter", ...extra };
+  return {
+    name,
+    position: "RB",
+    nflTeam: "KC",
+    byeWeek: 10,
+    slot: "starter",
+    injuryStatus: "ACTIVE",
+    opponent: null,
+    isHome: null,
+    kickoff: null,
+    ...extra,
+  };
 }
 
 describe("findByeConflicts", () => {

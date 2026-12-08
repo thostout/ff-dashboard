@@ -9,6 +9,7 @@
 //   players      one row per NFL player on any roster
 //   roster_slots one row per (team, player) pair: "player X is on team Y"
 //   pro_teams    one row per real NFL team, with its bye week
+//   pro_games    one row per NFL team per week: opponent + kickoff time
 //   refreshes    a log of every `npm run refresh`, success or failure
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -57,6 +58,17 @@ const SCHEMA = `
     abbrev   TEXT NOT NULL,        -- "ARI"
     name     TEXT NOT NULL,        -- "Cardinals"
     bye_week INTEGER               -- NULL if unknown
+  );
+
+  -- Every NFL game, one row per team per week (Step 5.5). No row for a
+  -- (team, week) = that team is on bye that week.
+  CREATE TABLE IF NOT EXISTS pro_games (
+    pro_team_id INTEGER NOT NULL REFERENCES pro_teams(id),
+    week        INTEGER NOT NULL,
+    opponent_id INTEGER NOT NULL REFERENCES pro_teams(id),
+    is_home     INTEGER NOT NULL,  -- 1 = home, 0 = away (SQLite has no true/false)
+    kickoff     TEXT NOT NULL,     -- ISO time, e.g. "2026-12-06T18:00:00.000Z"
+    PRIMARY KEY (pro_team_id, week)
   );
 
   CREATE TABLE IF NOT EXISTS refreshes (

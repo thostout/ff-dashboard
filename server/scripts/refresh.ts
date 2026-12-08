@@ -8,10 +8,11 @@
 // The whole pipeline, reusing pieces we already built and tested:
 //   fetchAllRosters() -> extractLeague()   \
 //   fetchProTeams()   -> extractProTeams() -> saveLeague()
+//                     \-> extractProGames()  /
 //      (espn.ts)          (parsers)            (store.ts)
 import { fetchAllRosters, fetchProTeams } from "../src/espn.js";
 import { extractLeague } from "../src/league.js";
-import { extractProTeams } from "../src/proTeams.js";
+import { extractProTeams, extractProGames } from "../src/proTeams.js";
 import { openDb, DEFAULT_DB_PATH } from "../src/db.js";
 import { saveLeague, recordRefreshFailure } from "../src/store.js";
 
@@ -27,15 +28,16 @@ try {
   // Python analogy: await asyncio.gather(fetch_rosters(), fetch_pro_teams())
   const [rosterData, scheduleData] = await Promise.all([fetchAllRosters(), fetchProTeams()]);
 
-  // Both parsers throw on malformed data, BEFORE touching the database.
+  // The parsers throw on malformed data, BEFORE touching the database.
   const league = extractLeague(rosterData);
   const proTeams = extractProTeams(scheduleData);
-  saveLeague(db, league, proTeams, startedAt); // one transaction: all saved, or nothing changed
+  const proGames = extractProGames(scheduleData); // same response, second parser
+  saveLeague(db, { league, proTeams, proGames }, startedAt); // one transaction: all saved, or nothing changed
 
   const seconds = ((Date.now() - startedAt.getTime()) / 1000).toFixed(1);
   console.log(
     `Saved ${league.teams.length} teams, ${league.players.length} players, ` +
-      `${proTeams.length} NFL teams (week ${league.scoringPeriod ?? "?"}) to ${dbPath} in ${seconds}s`,
+      `${proTeams.length} NFL teams, ${proGames.length} NFL games (week ${league.scoringPeriod ?? "?"}) to ${dbPath} in ${seconds}s`,
   );
 } catch (err) {
   // Only the message is printed, never the full error object. Our own error
