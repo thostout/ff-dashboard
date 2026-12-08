@@ -42,3 +42,52 @@ export type ByeWeek = {
   startersOnBye: RosterRow[];
   uncoveredPositions: string[];
 };
+
+// --- Response shapes, one per route (Step 5.75: used with useApi<...>) ------
+
+// /api/roster
+export type RosterResponse = {
+  players: RosterRow[];
+  currentWeek: number | null;
+  lastRefreshed: string | null; // ISO time of the last `npm run refresh`
+};
+
+// /api/byes
+export type ByesResponse = { currentWeek: number; weeks: ByeWeek[] };
+
+// /api/health
+export type Health = { status: string; time: string };
+
+// /api/matchup. Mirrors server/src/matchup.ts.
+export type TeamScore = { name: string; points: number; projected: number | null };
+export type MatchupData = {
+  week: number;
+  isPlayoff: boolean;
+  me: TeamScore;
+  opponent: TeamScore | null; // null = bye week
+  status: "in_progress" | "won" | "lost" | "tie";
+};
+// One game between two other teams in your league (Step 5.75).
+export type LeagueGame = {
+  home: TeamScore;
+  away: TeamScore | null; // null = that team has a bye
+  winner: "home" | "away" | "tie" | null; // null = still being played
+};
+// One row of the league table. Mirrors server/src/standings.ts.
+export type Standing = {
+  rank: number; // 1 = first place
+  name: string;
+  wins: number;
+  losses: number;
+  ties: number;
+  pointsFor: number;
+  isMe: boolean;
+  inPlayoffs: boolean;
+};
+export type Standings = { playoffTeams: number | null; teams: Standing[] };
+
+export type MatchupResponse = {
+  matchup: MatchupData | null; // null = you have no game this week
+  league?: LeagueGame[]; // `?`: missing if talking to an older server
+  standings?: Standings; // same: missing on an older server
+};

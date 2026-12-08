@@ -84,7 +84,8 @@ export async function fetchProTeams() {
 }
 
 // Matchup data: mMatchupScore + mScoreboard = this week's games and scores,
-// mTeam = team names so we can show who you're playing.
+// mTeam = team names, records and playoff seeds (for standings),
+// mSettings = league settings, including how many teams make the playoffs.
 export async function fetchMatchup() {
-  return fetchEspn("view=mMatchupScore&view=mScoreboard&view=mTeam");
+  return fetchEspn("view=mMatchupScore&view=mScoreboard&view=mTeam&view=mSettings");
 }

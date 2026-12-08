@@ -1,74 +1,83 @@
-// LineupCheck.tsx — the "Saturday check" at the top of the page, from
-// /api/lineup-check. For THIS week it shows, in red:
-//   - starters who won't play (BYE / OUT / IR / ...) or might not (Q / D)
-//   - positions where nobody healthy can swap in
-//   - a warning when the data is too old to trust
+// LineupCheck.tsx — the "Fix before kickoff" card at the top of the page,
+// from /api/lineup-check. For THIS week it shows:
+//   - positions where nobody healthy can swap in (most urgent)
+//   - starters who won't play (red: BYE / OUT / IR ...) or might not (bold: Q / D)
+//   - a warning bar when the data is too old to trust
 // The server decides what's a problem (lineupCheck.ts); this only displays it.
-import { useEffect, useState } from "react";
 import type { LineupCheck as LineupCheckData } from "./types";
-import { describePlayer, formatKickoff } from "./format";
+import { useApi } from "./useApi";
+import { Badge, Card } from "./Card";
+import { formatKickoff, labelTone } from "./format";
+
+const TITLE = "Fix before kickoff";
 
 export default function LineupCheck() {
-  // undefined = not loaded yet.
-  const [data, setData] = useState<LineupCheckData | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
+  const { data, error } = useApi<LineupCheckData>("/api/lineup-check");
 
-  useEffect(() => {
-    fetch("http://localhost:3001/api/lineup-check")
-      .then(async (res) => {
-        // Same pattern as the other components: use the server's error message.
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error ?? `Server returned ${res.status}`);
-        return body;
-      })
-      .then(setData)
-      .catch((err) => setError(err.message));
-  }, []);
-
-  if (error) return <p>Couldn't run the lineup check: {error}</p>;
-  if (data === undefined) return <p>Checking your lineup...</p>;
-
-  // Shown in every state below, because old data makes ANY answer unreliable,
-  // including "all good".
-  const staleWarning = data.stale && (
-    <div className="alert" role="alert">
-      <strong>Old data.</strong> Injury info is from {formatKickoff(data.lastRefreshed)} and may have changed. Run{" "}
-      <code>npm run refresh</code> in server/ before setting your lineup.
-    </div>
-  );
-
-  // Empty state: nothing to fix.
-  if (data.flags.length === 0) {
+  // Loading and error states still get a card, so the page layout doesn't
+  // jump around while data arrives.
+  if (error && !data) {
     return (
-      <>
-        {staleWarning}
-        <p>Week {data.week}: all starters are set to play (or their games have started).</p>
-      </>
+      <Card index={1} title={TITLE} area="fix">
+        <p className="muted">Couldn't run the lineup check: {error}</p>
+      </Card>
+    );
+  }
+  if (!data) {
+    return (
+      <Card index={1} title={TITLE} area="fix">
+        <p className="muted">Checking your lineup...</p>
+      </Card>
     );
   }
 
+  const issues = data.flags.length + data.uncoveredPositions.length;
+  // "1 ISSUE" / "3 ISSUES": tiny detail, but "1 ISSUES" looks broken.
+  const note = issues === 0 ? "CLEAR" : `${issues} ISSUE${issues === 1 ? "" : "S"}`;
+
+  // Shown in every state, because old data makes ANY answer unreliable,
+  // including "all good".
+  const staleWarning = data.stale && (
+    <div className="banner banner-warn" role="alert">
+      <strong>STALE DATA</strong> Injury status as of {formatKickoff(data.lastRefreshed)}. Run <code>npm run refresh</code> in
+      server/ before setting your lineup.
+    </div>
+  );
+
   return (
-    <>
+    <Card index={1} title={TITLE} note={note} tone={issues === 0 ? "ok" : "danger"} area="fix">
       {staleWarning}
-      <div className="alert" role="alert">
-        <strong>Week {data.week}: fix before kickoff</strong>
-        {/* Positions you can't fill from your bench: the most urgent problem. */}
-        {data.uncoveredPositions.map((pos) => (
-          <div key={pos}>
-            No healthy {pos} on your bench to swap in. Pick one up.
-          </div>
-        ))}
-        <ul>
+      {/* Empty state: nothing to fix. */}
+      {issues === 0 && <p className="all-clear">All starters active. Nothing to change.</p>}
+
+      {/* `role="alert"` tells screen readers this is important. */}
+      {issues > 0 && (
+        <ul className="rows" role="alert">
+          {/* Positions you can't fill from your bench come first. */}
+          {data.uncoveredPositions.map((pos) => (
+            <li key={pos} className="row">
+              <Badge tone="danger">NO {pos}</Badge>
+              <span className="row-main">No healthy {pos} on the bench. Add one before kickoff.</span>
+            </li>
+          ))}
           {data.flags.map((f) => (
-            <li key={f.player.name}>
-              <span className="badge">{f.label}</span> {describePlayer(f.player)}
+            <li key={f.player.name} className="row">
+              <Badge tone={labelTone(f.label)}>{f.label}</Badge>
+              <span className="row-main">
+                <strong>{f.player.name}</strong>{" "}
+                <span className="muted mono">
+                  {f.player.position ?? "?"} {f.player.nflTeam ?? "FA"}
+                </span>
+              </span>
               {/* Kickoff = your deadline. Byes have no game, so no time. */}
-              {f.player.kickoff && ` · plays ${formatKickoff(f.player.kickoff)}`}
-              {f.reason === "questionable" && " · check news before kickoff"}
+              <span className="muted small mono">
+                {f.reason === "questionable" && "CHECK STATUS · "}
+                {f.player.kickoff ? formatKickoff(f.player.kickoff).toUpperCase() : "NO GAME"}
+              </span>
             </li>
           ))}
         </ul>
-      </div>
-    </>
+      )}
+    </Card>
   );
 }

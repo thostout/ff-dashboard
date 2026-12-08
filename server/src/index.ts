@@ -3,7 +3,8 @@ import express from "express";
 import type { Response } from "express";
 import cors from "cors";
 import { fetchMatchup } from "./espn.js";
-import { extractMatchup } from "./matchup.js";
+import { extractMatchup, extractLeagueScoreboard } from "./matchup.js";
+import { extractStandings } from "./standings.js";
 import { openDb } from "./db.js";
 import { getLastRefresh, getMyRoster } from "./store.js";
 import { findByeConflicts } from "./conflicts.js";
@@ -131,8 +132,8 @@ app.get("/api/lineup-check", (_req, res) => {
   }
 });
 
-// Route 3: your matchup this week.
-// Returns { matchup: {...} }, or { matchup: null } when you have no game
+// Route 3: your matchup this week, plus everyone else's games and the
+// league standings (Step 5.75). Returns { matchup: {...}, league: [...], standings: {...} }, or { matchup: null, ... } when you have no game
 // (playoffs not scheduled yet, eliminated, season over). "No game" is a
 // normal answer, so it's a 200 (success), not an error.
 // Same structure as /api/roster: fetch, parse, reply, catch failures.
@@ -141,11 +142,15 @@ app.get("/api/matchup", async (_req, res) => {
     const data = await fetchMatchup();
     const myTeamId = Number(process.env.ESPN_TEAM_ID);
     const matchup = extractMatchup(data, myTeamId);
+    // Same ESPN response, so the other games cost no extra request.
+    const league = extractLeagueScoreboard(data, myTeamId);
+    const standings = extractStandings(data, myTeamId);
 
     // Wrapping it in { matchup } (not sending the object or null bare) means
     // the reply is always an object with the same key. The web app checks
-    // body.matchup either way, and we can add fields later without breaking it.
-    res.json({ matchup });
+    // body.matchup either way, and we can add fields later without breaking it
+    // (which is exactly what `league` and `standings` are: fields added in Step 5.75).
+    res.json({ matchup, league, standings });
   } catch (err) {
     // ESPN down, timeout, bad cookies, or malformed data. Details go to the
     // server log only; the browser gets a generic message.

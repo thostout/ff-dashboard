@@ -2,7 +2,7 @@
 // Fake data only (shaped like the real ESPN response we inspected), so no
 // network or cookies needed. Run with: npm test
 import { describe, it, expect } from "vitest";
-import { extractMatchup } from "./matchup.js";
+import { extractMatchup, extractLeagueScoreboard } from "./matchup.js";
 
 const ME = 7;
 const THEM = 3;
@@ -128,5 +128,59 @@ describe("extractMatchup", () => {
   it("throws when the current week is missing", () => {
     const data = { schedule: [], teams: [], status: {} };
     expect(() => extractMatchup(data, ME)).toThrow("no current week");
+  });
+});
+
+// --- extractLeagueScoreboard (Step 5.75) ------------------------------------
+// Two more teams, so there's a game that doesn't involve me.
+const A = 1;
+const B = 2;
+
+describe("extractLeagueScoreboard", () => {
+  it("returns this week's OTHER games, not mine and not other weeks", () => {
+    const data = league(13, [
+      game(12, side(A), side(B)), // last week: ignored
+      game(13, side(ME), side(THEM)), // my game: has its own card
+      game(13, side(A, { totalPointsLive: 98.2 }), side(B, { totalPointsLive: 104.6 })),
+    ]);
+    expect(extractLeagueScoreboard(data, ME)).toEqual([
+      {
+        // A and B aren't in league()'s team list, so they get "Team <id>".
+        home: { name: "Team 1", points: 98.2, projected: 100 },
+        away: { name: "Team 2", points: 104.6, projected: 100 },
+        winner: null,
+      },
+    ]);
+  });
+
+  it.each([
+    ["HOME", "home"],
+    ["AWAY", "away"],
+    ["TIE", "tie"],
+    ["UNDECIDED", null],
+    ["SOMETHING_NEW", null], // unknown value: treat as still playing
+  ])("winner=%s -> %s", (winner, expected) => {
+    const data = league(13, [game(13, side(A), side(B), { winner })]);
+    expect(extractLeagueScoreboard(data, ME)[0].winner).toBe(expected);
+  });
+
+  it("shows another team's bye as away: null", () => {
+    const data = league(15, [game(15, side(A), null)]);
+    expect(extractLeagueScoreboard(data, ME)[0].away).toBeNull();
+  });
+
+  it("returns [] when the only game is mine, or there are no games", () => {
+    expect(extractLeagueScoreboard(league(13, [game(13, side(ME), side(THEM))]), ME)).toEqual([]);
+    expect(extractLeagueScoreboard(league(13, []), ME)).toEqual([]);
+  });
+
+  it("skips a game with no home side instead of crashing", () => {
+    const data = league(13, [{ matchupPeriodId: 13, away: side(B) }, game(13, side(A), side(B))]);
+    expect(extractLeagueScoreboard(data, ME)).toHaveLength(1);
+  });
+
+  it("throws on bad data, same as extractMatchup", () => {
+    expect(() => extractLeagueScoreboard({}, ME)).toThrow("no schedule/teams");
+    expect(() => extractLeagueScoreboard({ schedule: [], teams: [], status: {} }, ME)).toThrow("no current week");
   });
 });

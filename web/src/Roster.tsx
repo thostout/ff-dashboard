@@ -1,121 +1,138 @@
-// Roster.tsx — your roster as a table from the server's /api/roster route:
-// Name · Pos · NFL · Bye · Slot. Players whose NFL team is on bye THIS week
-// are shown in red.
-// The server reads the data from the database (filled by `npm run refresh`)
-// and tells us when that refresh happened, so we show the data's age.
+// Roster.tsx — the "My roster" card, from /api/roster. Players are grouped
+// under Starters / Bench / IR, each row showing the position, the name
+// with any injury badge, NFL team, this week's game, and bye week.
+// Players whose NFL team is on bye THIS week are shown in red.
 // It handles all FOUR states a data-driven page can be in:
 // loading, error, empty, and success.
-import { useEffect, useState } from "react";
-import type { RosterRow, Slot } from "./types";
-import { formatKickoff, formatOpponent, statusBadge } from "./format";
+import type { RosterResponse, RosterRow, Slot } from "./types";
+import { useApi } from "./useApi";
+import { Badge, Card } from "./Card";
+import { formatKickoff, formatOpponent, labelTone, statusBadge } from "./format";
 
-// What to print in the Slot column.
-const SLOT_LABEL: Record<Slot, string> = { starter: "Starter", bench: "Bench", ir: "IR" };
+const TITLE = "My roster";
+
+// Group headings, in the order they appear on the page.
+const GROUPS: { slot: Slot; label: string }[] = [
+  { slot: "starter", label: "Starters" },
+  { slot: "bench", label: "Bench" },
+  { slot: "ir", label: "IR" },
+];
+
+// "Mon 12/7, 9:12 PM": the server's ISO time (UTC) in your local time zone.
+function formatRefreshed(iso: string): string {
+  return new Date(iso).toLocaleString([], {
+    weekday: "short",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+// One table row. Pulled out into its own component so the main function
+// stays readable (like splitting a long Python function into helpers).
+function PlayerRow({ p, currentWeek }: { p: RosterRow; currentWeek: number | null }) {
+  const onByeNow = currentWeek !== null && p.byeWeek === currentWeek;
+  const injury = statusBadge(p.injuryStatus); // "Q", "OUT", ... or null if healthy
+  return (
+    // className adds the red "on-bye" style only when it applies.
+    // (In JSX it's `className`, not `class`, because `class` is a reserved
+    // word in JavaScript, like in Python.)
+    <tr className={onByeNow ? "on-bye" : undefined}>
+      <td className="mono">{p.position ?? "?"}</td>
+      <td>
+        <strong>{p.name}</strong> {onByeNow && <Badge tone="danger">BYE</Badge>}{" "}
+        {/* `injury && <Badge>` renders nothing when injury is null. */}
+        {injury && <Badge tone={labelTone(injury)}>{injury}</Badge>}
+      </td>
+      {/* "FA" = free agent: released, not on any NFL team */}
+      <td className="mono">{p.nflTeam ?? "FA"}</td>
+      {/* "@ NYG Sun 1:00 PM", or "—" on a bye */}
+      <td className="muted mono">
+        {formatOpponent(p)}
+        {p.kickoff && ` ${formatKickoff(p.kickoff)}`}
+      </td>
+      {/* hide-narrow: this column is dropped on phone screens (index.css) */}
+      <td className="hide-narrow muted mono num">{p.byeWeek ?? "—"}</td>
+    </tr>
+  );
+}
 
 export default function Roster() {
-  // useState is a variable React watches: changing it re-renders the page.
-  // `null` means "not loaded yet" (different from [] which means "loaded, none").
-  const [players, setPlayers] = useState<RosterRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // The week the data is from, and when it was refreshed (ISO time string).
-  const [currentWeek, setCurrentWeek] = useState<number | null>(null);
-  const [lastRefreshed, setLastRefreshed] = useState<string | null>(null);
+  const { data, error } = useApi<RosterResponse>("/api/roster");
 
-  // useEffect with [] runs once when the component first appears (on mount).
-  useEffect(() => {
-    fetch("http://localhost:3001/api/roster")
-      .then(async (res) => {
-        // Read the JSON body first. Our server's error replies look like
-        // { error: "..." }. If the body isn't JSON at all, fall back to {}.
-        const body = await res.json().catch(() => ({}));
-        // fetch only rejects on network failure (server down). A 500 reply
-        // still "succeeds", so we turn bad statuses into errors ourselves,
-        // using the server's message if it sent one, else the status code.
-        if (!res.ok) throw new Error(body.error ?? `Server returned ${res.status}`);
-        return body;
-      })
-      .then((data) => {
-        setPlayers(data.players);
-        setCurrentWeek(data.currentWeek ?? null);
-        setLastRefreshed(data.lastRefreshed ?? null);
-      })
-      .catch((err) => setError(err.message));
-  }, []);
+  // Early returns pick which state to show. Order matters.
+  if (error && !data) {
+    return (
+      <Card index={5} title={TITLE} area="roster">
+        <p className="muted">Couldn't load roster: {error}</p>
+      </Card>
+    );
+  }
+  if (!data) {
+    return (
+      <Card index={5} title={TITLE} area="roster">
+        <p className="muted">Loading roster...</p>
+      </Card>
+    );
+  }
 
-  // "Data from Sun 12/7, 3:08 PM": converts the server's ISO time (UTC)
-  // into your computer's local time zone and a readable format.
+  const { players, currentWeek, lastRefreshed } = data;
   const ageNote = lastRefreshed && (
-    <p>
-      <small>
-        Data from{" "}
-        {new Date(lastRefreshed).toLocaleString([], {
-          weekday: "short",
-          month: "numeric",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        })}
-        {currentWeek !== null && ` (week ${currentWeek})`}. Run <code>npm run refresh</code> in server/ to
-        update.
-      </small>
+    <p className="muted small mono card-foot">
+      Data from {formatRefreshed(lastRefreshed)}
+      {currentWeek !== null && ` (week ${currentWeek})`}. Run <code>npm run refresh</code> in server/ to update.
     </p>
   );
 
-  // Early returns pick which state to show. Order matters.
-  if (error) return <p>Couldn't load roster: {error}</p>;
-  if (players === null) return <p>Loading roster...</p>;
   if (players.length === 0) {
     return (
-      <>
+      <Card index={5} title={TITLE} area="roster">
         <p>No players on this roster.</p>
         {ageNote}
-      </>
+      </Card>
     );
   }
 
   return (
-    <>
-      <table className="roster-table">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Status</th>
-            <th>Pos</th>
-            <th>NFL</th>
-            <th>Game</th>
-            <th>Bye</th>
-            <th>Slot</th>
-          </tr>
-        </thead>
-        <tbody>
-          {players.map((p) => {
-            const onByeNow = currentWeek !== null && p.byeWeek === currentWeek;
-            const badge = statusBadge(p.injuryStatus); // "Q", "OUT", ... or null if healthy
+    <Card index={5} title={TITLE} note={`${players.length} PLAYERS`} area="roster">
+      {/* The wrapper scrolls sideways on a very narrow screen instead of
+          squashing the table. */}
+      <div className="table-scroll">
+        <table className="roster-table">
+          <thead>
+            <tr>
+              <th>Pos</th>
+              <th>Player</th>
+              <th>NFL</th>
+              <th>This week</th>
+              <th className="hide-narrow num">Bye</th>
+            </tr>
+          </thead>
+          {/* One <tbody> per group. A table may have several, which is the
+              proper way to mark "these rows belong together". */}
+          {GROUPS.map(({ slot, label }) => {
+            const group = players.filter((p) => p.slot === slot); // Python: [p for p in players if ...]
+            if (group.length === 0) return null; // e.g. nobody on IR: skip the heading
             return (
-              // `key` helps React track list items; names are unique on a roster.
-              // className adds the red "on-bye" style only when it applies.
-              // (In JSX it's `className`, not `class`, because `class` is a
-              // reserved word in JavaScript, like in Python.)
-              <tr key={p.name} className={onByeNow ? "on-bye" : undefined}>
-                <td>{p.name}</td>
-                {/* `badge && <span>` renders nothing when badge is null. */}
-                <td>{badge && <span className="badge">{badge}</span>}</td>
-                <td>{p.position ?? "?"}</td>
-                {/* "FA" = free agent: released, not on any NFL team */}
-                <td>{p.nflTeam ?? "FA"}</td>
-                {/* "@ NYG Sun 1:00 PM", or "—" on a bye */}
-                <td>
-                  {formatOpponent(p)}
-                  {p.kickoff && ` ${formatKickoff(p.kickoff)}`}
-                </td>
-                <td>{onByeNow ? "BYE" : (p.byeWeek ?? "—")}</td>
-                <td>{SLOT_LABEL[p.slot]}</td>
-              </tr>
+              <tbody key={slot}>
+                <tr className="group-head">
+                  {/* colSpan: one cell stretched across all 5 columns */}
+                  {/* padStart: "9" -> "09", so counts line up */}
+                  <th colSpan={5}>
+                    {label} <span className="muted">{String(group.length).padStart(2, "0")}</span>
+                  </th>
+                </tr>
+                {group.map((p) => (
+                  // `key` helps React track list items; names are unique on a roster.
+                  <PlayerRow key={p.name} p={p} currentWeek={currentWeek} />
+                ))}
+              </tbody>
             );
           })}
-        </tbody>
-      </table>
+        </table>
+      </div>
       {ageNote}
-    </>
+    </Card>
   );
 }

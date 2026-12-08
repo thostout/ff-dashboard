@@ -1,152 +1,459 @@
+/* index.css — every style on the page.
+   Look: stark and editorial. No rounded boxes, shadows, or gradients; the
+   page is one grid whose sections are separated by 1px lines. Uppercase
+   micro-labels, monospace for every number so columns line up.
+   Sections: 1. colors (light + dark)  2. type + page  3. header bar
+             4. grid  5. sections  6. rows + markers  7. matchup
+             8. roster table  9. phones
+   Colors live in "CSS variables" (--name). Light and dark mode are just two
+   sets of values for the same names. Python analogy: two config dicts with
+   the same keys, and the page reads whichever one is active. */
+
+/* --- 1. Colors --------------------------------------------------------- */
+/* Light (the default). theme.ts sets data-theme on <html>. */
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-  /* Red for roster problems (bye weeks now, injuries in Step 5.5) */
-  --danger: #c62828;
-  --danger-bg: rgba(198, 40, 40, 0.08);
+  --bg: #f6f5f1; /* off-white paper */
+  --ink: #111111; /* text and lines */
+  --muted: #6e6c66; /* secondary text */
+  --rule: #111111; /* the 1px dividers */
+  --faint: #dcdad3; /* light lines inside a section */
+  --hover: #ebe9e2; /* row highlight */
+  --danger: #c8102e; /* the one accent: red = must fix */
+  color-scheme: light; /* scrollbars, form controls match */
+}
+:root[data-theme="dark"] {
+  --bg: #0e0e0e;
+  --ink: #ededea;
+  --muted: #8c8a84;
+  --rule: #3a3a38;
+  --faint: #232322;
+  --hover: #1b1b1a;
+  --danger: #ff4d5e;
+  color-scheme: dark;
+}
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
+/* --- 2. Type + page ---------------------------------------------------- */
+:root {
+  --sans: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font: 15px/1.45 var(--sans);
+  color: var(--ink);
   background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-    /* Lighter red so it's readable on the dark background */
-    --danger: #f87171;
-    --danger-bg: rgba(248, 113, 113, 0.12);
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
 body {
   margin: 0;
 }
-
+#root {
+  /* 1280 = room for all 12 standings slots (12 x 96px) plus page padding,
+     so the strip fits on a normal laptop/desktop screen without scrolling. */
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 20px 40px;
+}
 h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
+h2,
 p {
   margin: 0;
 }
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
+/* Monospace with equal-width digits: numbers stack in neat columns. */
+.mono,
 code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+code {
+  font-size: 0.9em;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 12px;
+}
+.danger-text {
+  color: var(--danger);
 }
 
-/* --- Dashboard: roster table and bye-week alerts (Step 5) --- */
+/* --- 3. Header bar ----------------------------------------------------- */
+.topbar {
+  display: flex; /* children in a row */
+  justify-content: space-between; /* title left, info right */
+  align-items: baseline;
+  flex-wrap: wrap; /* on a phone, the info drops under the title */
+  gap: 8px 24px;
+  padding: 20px 0 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.topbar h1 {
+  font-size: 22px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+}
+.topbar-meta {
+  display: flex;
+  gap: 18px;
+  font: 11px var(--mono);
+  letter-spacing: 0.06em;
+}
+/* LIGHT / DARK: flat text buttons, the active one underlined. */
+.theme-switch {
+  display: flex;
+  gap: 10px;
+}
+.theme-switch button {
+  all: unset; /* drop the browser's default button look entirely */
+  cursor: pointer;
+  color: var(--muted);
+}
+.theme-switch button:hover,
+.theme-switch button.active {
+  color: var(--ink);
+}
+.theme-switch button.active {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.theme-switch button:focus-visible {
+  outline: 1px solid var(--ink); /* visible when tabbing with the keyboard */
+  outline-offset: 2px;
+}
+
+/* --- 4. Grid ----------------------------------------------------------- */
+/* `grid-template-areas` is a little text map of the page: each quoted
+   string is one row, each word one column. A section picks its spot with
+   `gridArea` (see Card.tsx). A word repeated across a row = it spans both
+   columns; repeated down = it spans two rows.
+   The 1px lines trick: the grid's own background is the line color and
+   there's a 1px gap between sections, so the background peeks through as
+   hairlines. */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr; /* two equal columns ("fr" = fraction) */
+  grid-template-areas:
+    "fix     fix"
+    "matchup league"
+    "byes    league"
+    "roster  roster";
+  gap: 1px;
+  background: var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+/* --- 5. Sections ------------------------------------------------------- */
+.card {
+  background: var(--bg); /* covers the grid background except the gaps */
+  padding: 18px 0 20px;
+  min-width: 0; /* lets wide content (the table) scroll instead of stretching the grid */
+}
+/* Left column gets space on its right, right column on its left, so text
+   never touches the vertical line. */
+.area-matchup,
+.area-byes {
+  padding-right: 20px;
+}
+.area-league {
+  padding-left: 20px;
+}
+/* Something to fix: title turns red and a red rule runs down the left. */
+.card-danger {
+  box-shadow: inset 3px 0 0 var(--danger);
+  padding-left: 16px;
+}
+.card-danger h2 {
+  color: var(--danger);
+}
+.card-ok {
+  padding-left: 0;
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.idx {
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.card-head h2 {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.card-note {
+  margin-left: auto; /* pushes the note to the far right */
+  font: 11px var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.card-foot {
+  margin-top: 14px;
+}
+/* The stale-data warning: a plain bordered strip, not a colored bubble. */
+.banner {
+  border: 1px solid var(--ink);
+  padding: 8px 10px;
+  margin-bottom: 14px;
+}
+.banner strong {
+  font: 700 11px var(--mono);
+  letter-spacing: 0.06em;
+  margin-right: 6px;
+}
+.all-clear {
+  font-weight: 600;
+}
+
+/* --- 6. Rows + markers ------------------------------------------------- */
+/* .rows = a list with no bullets, one line per item, divided by thin lines */
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap; /* on a narrow screen, extra info drops to the next line */
+  padding: 9px 0;
+  border-top: 1px solid var(--faint);
+}
+.row:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+.row-main {
+  flex: 1; /* takes up the leftover space, pushing side info to the right */
+}
+.row-stack {
+  flex-direction: column; /* items on top of each other */
+  align-items: stretch;
+  gap: 3px;
+}
+.row-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.leading {
+  font-weight: 700;
+}
+
+/* [BYE] [OUT] [Q] ... plain monospace text, no pill. */
+.badge {
+  font: 700 11px var(--mono);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.badge-danger {
+  color: var(--danger);
+}
+.badge-warn,
+.badge-ok {
+  color: var(--ink);
+}
+.badge-muted {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* --- 7. Matchup scoreboard -------------------------------------------- */
+.team-line + .team-line {
+  margin-top: 14px; /* space BETWEEN the two teams only */
+}
+.team-name {
+  overflow: hidden;
+  text-overflow: ellipsis; /* a very long name ends in "..." */
+  white-space: nowrap;
+}
+.score {
+  font: 600 34px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+/* Progress toward the projection: a 2px line on a faint track. */
+.bar {
+  height: 2px;
+  background: var(--faint);
+  margin: 6px 0 4px;
+}
+.bar-fill {
+  height: 100%;
+  background: var(--ink);
+  transition: width 0.4s; /* slides when the score updates */
+}
+
+/* --- 8. Roster table --------------------------------------------------- */
+.table-scroll {
+  overflow-x: auto; /* sideways scrolling if the table is wider than the screen */
+}
 .roster-table {
+  width: 100%;
   border-collapse: collapse; /* single lines between cells, not doubled */
 }
 .roster-table th,
 .roster-table td {
-  padding: 2px 12px 2px 0;
+  padding: 7px 12px 7px 0;
   text-align: left;
+  border-top: 1px solid var(--faint);
+}
+.roster-table .num {
+  text-align: right;
+  padding-right: 0;
+}
+/* Pos column: only as wide as its text, so the space goes to Player. */
+.roster-table td:first-child,
+.roster-table thead th:first-child {
+  width: 1%;
+  white-space: nowrap;
+}
+.roster-table thead th {
+  border-top: none;
+  font: 400 11px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* "STARTERS 09" / "BENCH 07" / "IR 01" headings inside the table */
+.roster-table .group-head th {
+  padding-top: 18px;
+  border-top: none;
+  border-bottom: 1px solid var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.roster-table .group-head .muted {
+  font-family: var(--mono);
+  font-weight: 400;
+}
+/* Crisp highlight on the row under your mouse. */
+.roster-table tbody tr:not(.group-head):hover td {
+  background: var(--hover);
 }
 /* A player whose team is on bye THIS week */
-.roster-table tr.on-bye td {
+.roster-table tr.on-bye td,
+.roster-table tr.on-bye strong {
   color: var(--danger);
 }
-.alert {
-  border-left: 4px solid var(--danger);
-  background: var(--danger-bg);
-  padding: 8px 12px;
-  margin: 8px 0;
+
+/* --- 9. Phones --------------------------------------------------------- */
+/* Applies only when the screen is 700px wide or less: one column, in the
+   order you'd want to read it. */
+@media (max-width: 700px) {
+  #root {
+    padding: 0 14px 28px;
+  }
+  .grid {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "fix"
+      "matchup"
+      "league"
+      "byes"
+      "roster";
+  }
+  .area-matchup,
+  .area-byes,
+  .area-league {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .card-danger {
+    padding-left: 12px;
+  }
+  .hide-narrow {
+    display: none;
+  }
 }
-.alert strong {
-  color: var(--danger);
+
+/* --- 10. Standings strip (under the header) ---------------------------- */
+/* One row of equal slots divided by 1px vertical lines. On a narrow screen
+   it scrolls sideways (overflow-x) instead of squeezing the names. */
+.standings {
+  display: flex;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto; /* still scrolls: trackpad swipe, touch, drag, arrow keys */
+  border-bottom: 1px solid var(--rule);
+  /* Hide the scrollbar, which covered the bottom of the slots.
+     Firefox + new Chrome/Safari use the first line; older Chrome/Safari
+     need the ::-webkit-scrollbar rule below. */
+  scrollbar-width: none;
 }
-/* Short red label like "OUT", "Q", "BYE" (Step 5.5) */
-.badge {
-  display: inline-block;
-  min-width: 2.5em;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--danger);
-  color: var(--bg);
-  font-size: 0.8em;
-  font-weight: 600;
-  text-align: center;
+.standings::-webkit-scrollbar {
+  display: none;
+}
+/* Only when the content is wider than the screen (set by useDragScroll). */
+.standings.can-scroll {
+  cursor: grab;
+}
+.standings.dragging {
+  cursor: grabbing;
+  user-select: none; /* don't highlight names while dragging */
+}
+.standings:focus-visible {
+  outline: 1px solid var(--ink); /* visible when tabbed to with the keyboard */
+  outline-offset: -1px;
+}
+.standing {
+  /* Grow to fill, never shrink below 96px. 12 teams x 96 = 1152px fits in
+     the page's 1240px content width; narrower screens scroll/drag. */
+  flex: 1 0 96px;
+  min-width: 0;
+  padding: 8px 10px 9px;
+  border-left: 1px solid var(--faint);
+  /* transparent borders take up space, so the "me" slot's real borders
+     don't make it taller than the others */
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+}
+.standing:first-child {
+  border-left: none;
+  padding-left: 0;
+}
+/* The playoff cutoff: a heavier line on the right of the last playoff team. */
+.standing.cutoff {
+  border-right: 2px solid var(--ink);
+}
+.standing.cutoff + .standing {
+  border-left: none; /* don't double the line */
+}
+/* Your team: filled background, solid top and bottom border. */
+.standing.me {
+  background: var(--hover);
+  border-top-color: var(--ink);
+  border-bottom-color: var(--ink);
+  padding-left: 10px;
+}
+.standing.me .standing-name {
+  font-weight: 700;
+}
+.standing-top,
+.standing-nums {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+.standing-top {
+  color: var(--muted);
+}
+.standing-in {
+  color: var(--ink);
+  font-weight: 700;
+}
+.standing-name {
+  font-size: 13px;
+  margin: 2px 0;
+  overflow: hidden;
+  text-overflow: ellipsis; /* long names end in "..." */
+  white-space: nowrap;
 }

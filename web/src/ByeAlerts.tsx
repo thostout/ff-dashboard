@@ -1,79 +1,68 @@
-// ByeAlerts.tsx — warns about bye-week problems, from /api/byes.
+// ByeAlerts.tsx — the "Upcoming byes" card, from /api/byes (future weeks).
 // The server does the thinking (conflicts.ts); this component only decides
-// how loud each week's message should be:
-//   - red alert box: a starter on bye, or a position with nobody available
-//   - plain small text: only bench players on bye (no action needed)
+// how loud each week's row should be:
+//   - red [FIX] marker: a starter on bye, or a position with nobody available
+//   - gray [BENCH ONLY] marker: only bench players on bye (no action needed)
 //   - "all clear" message when there's nothing ahead
-import { useEffect, useState } from "react";
-import type { ByeWeek } from "./types";
+import type { ByesResponse } from "./types";
+import { useApi } from "./useApi";
+import { Badge, Card } from "./Card";
 import { describePlayer } from "./format";
 
-// "this week" / "next week" / "week 16"
+const TITLE = "Upcoming byes";
+
+// "WK 15 (NEXT)" / "WK 16"
 function weekLabel(week: number, currentWeek: number): string {
-  if (week === currentWeek) return `This week (week ${week})`;
-  if (week === currentWeek + 1) return `Next week (week ${week})`;
-  return `Week ${week}`;
+  return week === currentWeek + 1 ? `WK ${week} (NEXT)` : `WK ${week}`;
 }
 
 export default function ByeAlerts() {
-  // undefined = not loaded yet; otherwise the server's answer.
-  const [data, setData] = useState<{ currentWeek: number; weeks: ByeWeek[] } | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
+  const { data, error } = useApi<ByesResponse>("/api/byes");
 
-  useEffect(() => {
-    fetch("http://localhost:3001/api/byes")
-      .then(async (res) => {
-        // Same pattern as Roster.tsx: use the server's error message if any.
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error ?? `Server returned ${res.status}`);
-        return body;
-      })
-      .then(setData)
-      .catch((err) => setError(err.message));
-  }, []);
-
-  if (error) return <p>Couldn't load bye weeks: {error}</p>;
-  if (data === undefined) return <p>Checking bye weeks...</p>;
-
-  // Empty state: nothing on bye for the rest of the season.
-  if (data.weeks.length === 0) {
-    return <p>No bye-week problems for the rest of the season.</p>;
+  if (error && !data) {
+    return (
+      <Card index={4} title={TITLE} area="byes">
+        <p className="muted">Couldn't load bye weeks: {error}</p>
+      </Card>
+    );
+  }
+  if (!data) {
+    return (
+      <Card index={4} title={TITLE} area="byes">
+        <p className="muted">Checking bye weeks...</p>
+      </Card>
+    );
   }
 
   return (
-    <>
-      {data.weeks.map((w) => {
-        const isProblem = w.startersOnBye.length > 0 || w.uncoveredPositions.length > 0;
-        const label = weekLabel(w.week, data.currentWeek);
+    <Card index={4} title={TITLE} note="REST OF SEASON" area="byes">
+      {/* Empty state: nothing on bye for the rest of the season. */}
+      {data.weeks.length === 0 && <p className="all-clear">No bye conflicts left this season.</p>}
 
-        // Quiet case: only bench players are off. Mention it, don't alarm.
-        if (!isProblem) {
+      <ul className="rows">
+        {data.weeks.map((w) => {
+          const isProblem = w.startersOnBye.length > 0 || w.uncoveredPositions.length > 0;
           return (
-            <p key={w.week}>
-              <small>
-                {label}: bench only on bye: {w.onBye.map(describePlayer).join(", ")}. No lineup change needed.
-              </small>
-            </p>
-          );
-        }
-
-        // Loud case: something in your lineup needs fixing.
-        // `role="alert"` tells screen readers this is important.
-        return (
-          <div key={w.week} className="alert" role="alert">
-            <strong>{label}</strong>
-            {/* Most urgent first: positions you can't fill at all. */}
-            {w.uncoveredPositions.map((pos) => (
-              <div key={pos}>
-                No {pos} available. Every {pos} you have is on bye or IR. Pick one up.
+            <li key={w.week} className="row row-stack">
+              <div className="row-line">
+                <strong>{weekLabel(w.week, data.currentWeek)}</strong>
+                {isProblem ? <Badge tone="danger">FIX</Badge> : <Badge tone="muted">BENCH ONLY</Badge>}
               </div>
-            ))}
-            {w.startersOnBye.length > 0 && (
-              <div>Starting but on bye: {w.startersOnBye.map(describePlayer).join(", ")}</div>
-            )}
-          </div>
-        );
-      })}
-    </>
+              {/* Most urgent first: positions you can't fill at all. */}
+              {w.uncoveredPositions.map((pos) => (
+                <div key={pos} className="danger-text">
+                  No {pos} available. All on bye or IR.
+                </div>
+              ))}
+              {w.startersOnBye.length > 0 && (
+                <div>Starters on bye: {w.startersOnBye.map(describePlayer).join(", ")}</div>
+              )}
+              {/* Quiet case: just list who's off, no alarm. */}
+              {!isProblem && <div className="muted">{w.onBye.map(describePlayer).join(", ")}</div>}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
