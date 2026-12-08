@@ -6,8 +6,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "./db.js";
-import { saveLeague, recordRefreshFailure, getLastRefresh, getRosterNames } from "./store.js";
+import { saveLeague, recordRefreshFailure, getLastRefresh, getMyRoster } from "./store.js";
 import type { League, Player } from "./league.js";
+import type { ProTeam } from "./proTeams.js";
 
 // --- Fixtures -----------------------------------------------------------
 const player = (id: number, fullName: string): Player => ({
@@ -36,9 +37,19 @@ function sampleLeague(): League {
   };
 }
 
+// Two NFL teams. Every sample player above is on team 12 (KC).
+const PRO_TEAMS: ProTeam[] = [
+  { id: 12, abbrev: "KC", name: "Chiefs", byeWeek: 5 },
+  { id: 22, abbrev: "ARI", name: "Cardinals", byeWeek: 14 },
+];
+
 const START = new Date("2026-12-06T20:00:00Z");
 
 // Counts rows in a table, so tests can check nothing was duplicated.
+// Just the player names from getMyRoster (or null if the team doesn't exist),
+// for tests that only care who's on the team.
+const names = (db: DatabaseSync, teamId: number) => getMyRoster(db, teamId)?.map((r) => r.name) ?? null;
+
 const count = (db: DatabaseSync, table: string) =>
   Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n);
 
@@ -53,31 +64,31 @@ describe("store", () => {
   });
 
   it("saves a league and reads a roster back, sorted A-Z", () => {
-    saveLeague(db, sampleLeague(), START);
-    expect(getRosterNames(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
-    expect(getRosterNames(db, 2)).toEqual(["Bo Kicker"]);
+    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    expect(names(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
+    expect(names(db, 2)).toEqual(["Bo Kicker"]);
   });
 
   it("returns null for an unknown team and [] for an empty one", () => {
-    saveLeague(db, sampleLeague(), START);
-    expect(getRosterNames(db, 999)).toBeNull();
-    expect(getRosterNames(db, 3)).toEqual([]);
+    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+    expect(names(db, 999)).toBeNull();
+    expect(names(db, 3)).toEqual([]);
   });
 
   it("returns null roster for every team before the first refresh", () => {
-    expect(getRosterNames(db, 1)).toBeNull();
+    expect(names(db, 1)).toBeNull();
   });
 
   it("replaces the snapshot on each save (no duplicates, dropped players gone)", () => {
-    saveLeague(db, sampleLeague(), START);
+    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
 
     // Second refresh: team 1 dropped Zed.
     const next = sampleLeague();
     next.players = next.players.filter((p) => p.id !== 100);
     next.rosterSlots = next.rosterSlots.filter((s) => s.playerId !== 100);
-    saveLeague(db, next, START);
+    saveLeague(db, next, PRO_TEAMS, START);
 
-    expect(getRosterNames(db, 1)).toEqual(["Amy Receiver"]);
+    expect(names(db, 1)).toEqual(["Amy Receiver"]);
     expect(count(db, "teams")).toBe(3);
     expect(count(db, "players")).toBe(2);
     expect(count(db, "roster_slots")).toBe(2);
@@ -85,7 +96,7 @@ describe("store", () => {
 
   // The most important test: proves the transaction protects good data.
   it("rolls back a failed save, keeping the old data untouched", () => {
-    saveLeague(db, sampleLeague(), START);
+    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
 
     // A broken snapshot: a roster slot pointing at player 999, who isn't in
     // the players list. The foreign key makes that insert fail AFTER the
@@ -98,10 +109,10 @@ describe("store", () => {
     const broken = sampleLeague();
     broken.rosterSlots.unshift({ teamId: 1, playerId: 999, lineupSlotId: 2 });
 
-    expect(() => saveLeague(db, broken, START)).toThrow("FOREIGN KEY");
+    expect(() => saveLeague(db, broken, PRO_TEAMS, START)).toThrow("FOREIGN KEY");
 
     // Old data is all still there, and no new "success" log row was added.
-    expect(getRosterNames(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
+    expect(names(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
     expect(count(db, "players")).toBe(3);
     expect(count(db, "refreshes")).toBe(1);
   });
@@ -109,7 +120,7 @@ describe("store", () => {
   it("getLastRefresh: null before any refresh, then the latest success", () => {
     expect(getLastRefresh(db)).toBeNull();
 
-    saveLeague(db, sampleLeague(), START);
+    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
     const last = getLastRefresh(db);
     expect(last?.scoringPeriod).toBe(13);
     // toMatch checks a string against a regex: here, "looks like an ISO date".
@@ -117,13 +128,13 @@ describe("store", () => {
   });
 
   it("logs failures without touching data, and ignores them in getLastRefresh", () => {
-    saveLeague(db, sampleLeague(), START);
+    saveLeague(db, sampleLeague(), PRO_TEAMS, START);
     const before = getLastRefresh(db);
 
     recordRefreshFailure(db, START, "ESPN request failed with status 401");
 
     expect(getLastRefresh(db)).toEqual(before); // still the earlier success
-    expect(getRosterNames(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
+    expect(names(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
     const failure = db.prepare("SELECT ok, error FROM refreshes ORDER BY id DESC LIMIT 1").get();
     expect(failure).toEqual({ ok: 0, error: "ESPN request failed with status 401" });
   });
@@ -131,7 +142,50 @@ describe("store", () => {
   it("stores names with quote marks safely (placeholders, not string-gluing)", () => {
     const league = sampleLeague();
     league.players[0] = player(100, "D'Andre O'Malley");
-    saveLeague(db, league, START);
-    expect(getRosterNames(db, 1)).toContain("D'Andre O'Malley");
+    saveLeague(db, league, PRO_TEAMS, START);
+    expect(names(db, 1)).toContain("D'Andre O'Malley");
+  });
+
+  // --- getMyRoster (Step 5) ---------------------------------------------
+  describe("getMyRoster", () => {
+    // Team 1 gets a mix: two starters, one bench, one IR, one with an NFL
+    // team we don't know about (id 99, not in PRO_TEAMS).
+    function mixedLeague(): League {
+      const league = sampleLeague();
+      league.players.push(
+        { ...player(102, "Ben Bench"), position: "TE", proTeamId: 22 },
+        { ...player(103, "Ivy Injured"), proTeamId: 22 },
+        { ...player(104, "Una Known"), proTeamId: 99 },
+      );
+      league.rosterSlots.push(
+        { teamId: 1, playerId: 102, lineupSlotId: 20 }, // bench
+        { teamId: 1, playerId: 103, lineupSlotId: 21 }, // IR
+        { teamId: 1, playerId: 104, lineupSlotId: 23 }, // FLEX = starter
+      );
+      return league;
+    }
+
+    it("joins each player to their NFL team and bye week; starters, bench, IR, then A-Z", () => {
+      saveLeague(db, mixedLeague(), PRO_TEAMS, START);
+      expect(getMyRoster(db, 1)).toEqual([
+        { name: "Amy Receiver", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter" },
+        { name: "Una Known", position: "RB", nflTeam: null, byeWeek: null, slot: "starter" },
+        { name: "Zed Back", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter" },
+        { name: "Ben Bench", position: "TE", nflTeam: "ARI", byeWeek: 14, slot: "bench" },
+        { name: "Ivy Injured", position: "RB", nflTeam: "ARI", byeWeek: 14, slot: "ir" },
+      ]);
+    });
+
+    it("returns null for an unknown team and [] for an empty one", () => {
+      saveLeague(db, mixedLeague(), PRO_TEAMS, START);
+      expect(getMyRoster(db, 999)).toBeNull();
+      expect(getMyRoster(db, 3)).toEqual([]);
+    });
+
+    it("replaces NFL teams on each save (no duplicates)", () => {
+      saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+      saveLeague(db, sampleLeague(), PRO_TEAMS, START);
+      expect(count(db, "pro_teams")).toBe(2);
+    });
   });
 });

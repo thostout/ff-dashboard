@@ -1,16 +1,23 @@
-// Roster.tsx — shows your player names from the server's /api/roster route.
-// The server reads them from the database (filled by `npm run refresh`),
-// and also tells us when that refresh happened, so we show the data's age.
+// Roster.tsx — your roster as a table from the server's /api/roster route:
+// Name · Pos · NFL · Bye · Slot. Players whose NFL team is on bye THIS week
+// are shown in red.
+// The server reads the data from the database (filled by `npm run refresh`)
+// and tells us when that refresh happened, so we show the data's age.
 // It handles all FOUR states a data-driven page can be in:
 // loading, error, empty, and success.
 import { useEffect, useState } from "react";
+import type { RosterRow, Slot } from "./types";
+
+// What to print in the Slot column.
+const SLOT_LABEL: Record<Slot, string> = { starter: "Starter", bench: "Bench", ir: "IR" };
 
 export default function Roster() {
   // useState is a variable React watches: changing it re-renders the page.
   // `null` means "not loaded yet" (different from [] which means "loaded, none").
-  const [players, setPlayers] = useState<string[] | null>(null);
+  const [players, setPlayers] = useState<RosterRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // When the data was refreshed, as an ISO time string from the server.
+  // The week the data is from, and when it was refreshed (ISO time string).
+  const [currentWeek, setCurrentWeek] = useState<number | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<string | null>(null);
 
   // useEffect with [] runs once when the component first appears (on mount).
@@ -28,6 +35,7 @@ export default function Roster() {
       })
       .then((data) => {
         setPlayers(data.players);
+        setCurrentWeek(data.currentWeek ?? null);
         setLastRefreshed(data.lastRefreshed ?? null);
       })
       .catch((err) => setError(err.message));
@@ -46,7 +54,8 @@ export default function Roster() {
           hour: "numeric",
           minute: "2-digit",
         })}
-        . Run <code>npm run refresh</code> in server/ to update.
+        {currentWeek !== null && ` (week ${currentWeek})`}. Run <code>npm run refresh</code> in server/ to
+        update.
       </small>
     </p>
   );
@@ -65,12 +74,36 @@ export default function Roster() {
 
   return (
     <>
-      <ul>
-        {/* `key` helps React track list items; names are unique here. */}
-        {players.map((name) => (
-          <li key={name}>{name}</li>
-        ))}
-      </ul>
+      <table className="roster-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Pos</th>
+            <th>NFL</th>
+            <th>Bye</th>
+            <th>Slot</th>
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((p) => {
+            const onByeNow = currentWeek !== null && p.byeWeek === currentWeek;
+            return (
+              // `key` helps React track list items; names are unique on a roster.
+              // className adds the red "on-bye" style only when it applies.
+              // (In JSX it's `className`, not `class`, because `class` is a
+              // reserved word in JavaScript, like in Python.)
+              <tr key={p.name} className={onByeNow ? "on-bye" : undefined}>
+                <td>{p.name}</td>
+                <td>{p.position ?? "?"}</td>
+                {/* "FA" = free agent: released, not on any NFL team */}
+                <td>{p.nflTeam ?? "FA"}</td>
+                <td>{onByeNow ? "BYE" : (p.byeWeek ?? "—")}</td>
+                <td>{SLOT_LABEL[p.slot]}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
       {ageNote}
     </>
   );
