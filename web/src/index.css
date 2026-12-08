@@ -10,6 +10,9 @@
   --social-bg: rgba(244, 243, 236, 0.5);
   --shadow:
     rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  /* Red for roster problems (bye weeks now, injuries in Step 5.5) */
+  --danger: #c62828;
+  --danger-bg: rgba(198, 40, 40, 0.08);
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
@@ -43,6 +46,9 @@
     --social-bg: rgba(47, 48, 58, 0.5);
     --shadow:
       rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+    /* Lighter red so it's readable on the dark background */
+    --danger: #f87171;
+    --danger-bg: rgba(248, 113, 113, 0.12);
   }
 
   #social .button-icon {
@@ -108,4 +114,27 @@ code {
   line-height: 135%;
   padding: 4px 8px;
   background: var(--code-bg);
+}
+
+/* --- Dashboard: roster table and bye-week alerts (Step 5) --- */
+.roster-table {
+  border-collapse: collapse; /* single lines between cells, not doubled */
+}
+.roster-table th,
+.roster-table td {
+  padding: 2px 12px 2px 0;
+  text-align: left;
+}
+/* A player whose team is on bye THIS week */
+.roster-table tr.on-bye td {
+  color: var(--danger);
+}
+.alert {
+  border-left: 4px solid var(--danger);
+  background: var(--danger-bg);
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.alert strong {
+  color: var(--danger);
 }

@@ -5,6 +5,32 @@
 // Tested in store.test.ts with an in-memory database.
 import type { DatabaseSync } from "node:sqlite";
 import type { League } from "./league.js";
+import type { ProTeam } from "./proTeams.js";
+
+// Where a player sits on your fantasy roster.
+export type Slot = "starter" | "bench" | "ir";
+
+// ESPN lineup slot ids -> Slot. Confirmed against a real roster:
+// 9 starters + 7 on slot 20 = the 16 roster spots, + 1 on slot 21 = the IR spot.
+//   20 = bench, 21 = IR (injured reserve). Every other id (QB=0, RB=2, WR=4,
+//   TE=6, D/ST=16, K=17, FLEX=23, ...) is a starting lineup slot.
+function slotKind(lineupSlotId: unknown): Slot {
+  if (lineupSlotId === 21) return "ir";
+  if (lineupSlotId === 20 || lineupSlotId === null) return "bench";
+  return "starter";
+}
+
+// Sort order for display: starters, then bench, then IR.
+const SLOT_ORDER: Record<Slot, number> = { starter: 0, bench: 1, ir: 2 };
+
+// One player on your roster, with everything Step 5 needs.
+export type RosterRow = {
+  name: string;
+  position: string | null;
+  nflTeam: string | null; // "ARI", or null if we don't know their NFL team
+  byeWeek: number | null;
+  slot: Slot;
+};
 
 // Runs `fn` inside a TRANSACTION: either ALL of its writes are saved, or
 // NONE are. If anything throws halfway, ROLLBACK undoes the partial work,
@@ -21,9 +47,9 @@ function inTransaction(db: DatabaseSync, fn: () => void): void {
   }
 }
 
-// Replaces the stored league with a fresh snapshot, and logs a successful
-// refresh. All in one transaction, so data and log always agree.
-export function saveLeague(db: DatabaseSync, league: League, startedAt: Date): void {
+// Replaces the stored league AND the NFL teams with a fresh snapshot, and
+// logs a successful refresh. All in one transaction, so they always agree.
+export function saveLeague(db: DatabaseSync, league: League, proTeams: ProTeam[], startedAt: Date): void {
   // "Prepared statements": SQL with ? placeholders, filled in by .run(...).
   // NEVER build SQL by gluing strings together (`"... VALUES ('" + name + "')"`):
   // a name containing a quote would break the SQL, or worse, change what it
@@ -36,12 +62,19 @@ export function saveLeague(db: DatabaseSync, league: League, startedAt: Date): v
   const insertSlot = db.prepare(
     "INSERT INTO roster_slots (team_id, player_id, lineup_slot_id) VALUES (?, ?, ?)",
   );
+  const insertProTeam = db.prepare(
+    "INSERT INTO pro_teams (id, abbrev, name, bye_week) VALUES (?, ?, ?, ?)",
+  );
 
   inTransaction(db, () => {
     // Full replace: wipe the old snapshot, insert the new one.
     // Order matters because of the foreign keys: delete roster_slots
     // (which point at teams/players) BEFORE the rows they point at.
-    db.exec("DELETE FROM roster_slots; DELETE FROM players; DELETE FROM teams;");
+    db.exec(
+      "DELETE FROM roster_slots; DELETE FROM players; DELETE FROM teams; DELETE FROM pro_teams;",
+    );
+
+    for (const pt of proTeams) insertProTeam.run(pt.id, pt.abbrev, pt.name, pt.byeWeek);
 
     for (const t of league.teams) insertTeam.run(t.id, t.name, t.abbrev);
     for (const p of league.players) {
@@ -77,23 +110,42 @@ export function getLastRefresh(db: DatabaseSync): { finishedAt: string; scoringP
   };
 }
 
-// Player names on one team, alphabetical. Returns null if the team doesn't
-// exist (wrong ESPN_TEAM_ID), [] if it exists but has no players.
-export function getRosterNames(db: DatabaseSync, teamId: number): string[] | null {
+// Your roster with NFL team, bye week, and slot (starter/bench/IR) for each
+// player. Starters first, then bench, then IR; A-Z within each group.
+// Returns null if the team doesn't exist.
+export function getMyRoster(db: DatabaseSync, teamId: number): RosterRow[] | null {
   const team = db.prepare("SELECT id FROM teams WHERE id = ?").get(teamId);
   if (team === undefined) return null;
 
-  // JOIN = combine rows from two tables where the ids match.
-  // In words: "for each roster slot on this team, look up the player it
-  // points to, and give me that player's name."
+  // A JOIN across three tables: roster_slots -> players -> pro_teams.
+  // LEFT JOIN (instead of plain JOIN) keeps the player even if their NFL
+  // team isn't in pro_teams (e.g. a released player); those columns just
+  // come back NULL. `AS` renames a column in the result.
   const rows = db
     .prepare(
-      `SELECT players.full_name
+      `SELECT players.full_name AS name,
+              players.position,
+              pro_teams.abbrev  AS nfl_team,
+              pro_teams.bye_week,
+              roster_slots.lineup_slot_id
          FROM roster_slots
-         JOIN players ON players.id = roster_slots.player_id
+         JOIN players        ON players.id = roster_slots.player_id
+         LEFT JOIN pro_teams ON pro_teams.id = players.pro_team_id
         WHERE roster_slots.team_id = ?
         ORDER BY players.full_name`,
     )
-    .all(teamId); // .all() = every matching row, as a list
-  return rows.map((r) => String(r.full_name));
+    .all(teamId);
+
+  // Convert database rows (snake_case, raw slot ids) into our RosterRow type.
+  const roster: RosterRow[] = rows.map((r) => ({
+    name: String(r.name),
+    position: typeof r.position === "string" ? r.position : null,
+    nflTeam: typeof r.nfl_team === "string" ? r.nfl_team : null,
+    byeWeek: typeof r.bye_week === "number" ? r.bye_week : null,
+    slot: slotKind(r.lineup_slot_id),
+  }));
+
+  // Group by slot. JS's sort is "stable": rows that tie keep their A-Z order
+  // from the SQL. (Python's sorted() is stable too.)
+  return roster.sort((a, b) => SLOT_ORDER[a.slot] - SLOT_ORDER[b.slot]);
 }

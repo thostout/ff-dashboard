@@ -8,6 +8,7 @@
 //   teams        one row per fantasy team
 //   players      one row per NFL player on any roster
 //   roster_slots one row per (team, player) pair: "player X is on team Y"
+//   pro_teams    one row per real NFL team, with its bye week
 //   refreshes    a log of every `npm run refresh`, success or failure
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -46,6 +47,16 @@ const SCHEMA = `
     lineup_slot_id INTEGER,            -- ESPN's lineup slot (starter/bench/IR...)
     -- A pair as the primary key: the same player can't be on the same team twice.
     PRIMARY KEY (team_id, player_id)
+  );
+
+  -- Real NFL teams ("pro teams" in ESPN's terms), added in Step 5.
+  -- players.pro_team_id matches pro_teams.id, so a JOIN gives each
+  -- player's NFL team and bye week.
+  CREATE TABLE IF NOT EXISTS pro_teams (
+    id       INTEGER PRIMARY KEY,  -- ESPN's NFL team id (e.g. 22)
+    abbrev   TEXT NOT NULL,        -- "ARI"
+    name     TEXT NOT NULL,        -- "Cardinals"
+    bye_week INTEGER               -- NULL if unknown
   );
 
   CREATE TABLE IF NOT EXISTS refreshes (

@@ -4,7 +4,7 @@ A tool for managing an ESPN fantasy football team: live scoreboard, roster
 conflict checks, waiver/trade suggestions, and a news layer — built to
 practice the full lifecycle of a real web app, not just the happy path.
 
-**Status:** In progress — Step 4 complete (SQLite database + refresh script). Next: Step 5 (bye weeks).
+**Status:** In progress — Step 5 complete (bye weeks + roster conflict flags). Next: Step 5.5 (injury flags / Saturday check).
 
 ## Stack
 
@@ -33,8 +33,9 @@ Built to deliberately practice, in order:
 - [x] **3** — ESPN API auth (league ID + cookies in `.env`), render roster names
 - [x] **3.5** — Live scoreboard for current matchup (refreshes every 60s)
 - [x] **4** — SQLite schema + refresh script (all 12 rosters stored locally)
-- [ ] **5** — Bye weeks + roster conflict flags
+- [x] **5** — Bye weeks + roster conflict flags (starter on bye, position with no available backup)
 - [ ] **5.5** — Saturday check: injured/questionable/bye flagged in red
+- [ ] **5.75** — Design pass: real layout (cards/grid), visual hierarchy, colors and badges, readable on phone
 - [ ] **6** — Player valuation function
 - [ ] **7** — Waiver wire view
 - [ ] **8** — Trade finder
@@ -48,13 +49,17 @@ Built to deliberately practice, in order:
 ├── web/src/
 │   ├── App.tsx              # page layout
 │   ├── Matchup.tsx          # live scoreboard (polls /api/matchup every 60s)
-│   └── Roster.tsx           # my roster (from /api/roster)
+│   ├── ByeAlerts.tsx        # bye-week warnings (from /api/byes)
+│   ├── Roster.tsx           # roster table: pos, NFL team, bye, slot (from /api/roster)
+│   └── types.ts             # data shapes shared by components (mirror the server's)
 ├── server/
 │   ├── src/
 │   │   ├── index.ts         # Express routes
 │   │   ├── espn.ts          # the only file that calls ESPN (cookies, timeout)
 │   │   ├── matchup.ts       # parses this week's matchup
 │   │   ├── league.ts        # parses all rosters into table rows
+│   │   ├── proTeams.ts      # parses NFL teams + bye weeks (public schedule)
+│   │   ├── conflicts.ts     # bye-week rules: starter on bye, uncovered position
 │   │   ├── db.ts            # opens SQLite, defines the schema
 │   │   ├── store.ts         # all database reads/writes
 │   │   ├── json.ts          # shared helpers for checking JSON
@@ -68,8 +73,9 @@ Built to deliberately practice, in order:
 How data flows:
 
 ```
-ESPN ──npm run refresh──> SQLite ──/api/roster──> Roster.tsx
-ESPN ─────────────────/api/matchup (live)──────> Matchup.tsx
+ESPN (rosters + NFL schedule) ──npm run refresh──> SQLite ──/api/roster──> Roster.tsx
+                                                         └─/api/byes───> ByeAlerts.tsx
+ESPN ──────────────────────────/api/matchup (live)─────────────────────> Matchup.tsx
 ```
 
 ## API routes
@@ -77,7 +83,8 @@ ESPN ─────────────────/api/matchup (live)─�
 | Route | Returns |
 |---|---|
 | `GET /api/health` | `{ status, time }` — server is up |
-| `GET /api/roster` | `{ players, lastRefreshed }` from the database; 503 if never refreshed |
+| `GET /api/roster` | `{ players: [{ name, position, nflTeam, byeWeek, slot }], currentWeek, lastRefreshed }` from the database; 503 if never refreshed |
+| `GET /api/byes` | `{ currentWeek, weeks: [{ week, onBye, startersOnBye, uncoveredPositions }] }` for this week onward; `weeks: []` = no problems; 503 if never refreshed |
 | `GET /api/matchup` | `{ matchup }` live from ESPN, or `{ matchup: null }` if no game this week; 502 if ESPN fails |
 
 ## Local setup
@@ -95,7 +102,7 @@ cp .env.example .env
 #    then fill in ESPN_LEAGUE_ID, ESPN_TEAM_ID, ESPN_SWID, ESPN_S2
 #    (SWID and espn_s2 are cookies from your browser while logged in to ESPN)
 
-# 3. Load league data into the database (re-run whenever you want fresh data)
+# 3. Load league data + NFL bye weeks into the database (re-run whenever you want fresh data)
 npm run refresh
 
 # 4. Start both dev servers, each in its own terminal

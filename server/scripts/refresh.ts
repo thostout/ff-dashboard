@@ -6,10 +6,12 @@
 // can run it on a schedule.
 //
 // The whole pipeline, reusing pieces we already built and tested:
-//   fetchAllRosters() -> extractLeague() -> saveLeague()
-//      (espn.ts)          (league.ts)        (store.ts)
-import { fetchAllRosters } from "../src/espn.js";
+//   fetchAllRosters() -> extractLeague()   \
+//   fetchProTeams()   -> extractProTeams() -> saveLeague()
+//      (espn.ts)          (parsers)            (store.ts)
+import { fetchAllRosters, fetchProTeams } from "../src/espn.js";
 import { extractLeague } from "../src/league.js";
+import { extractProTeams } from "../src/proTeams.js";
 import { openDb, DEFAULT_DB_PATH } from "../src/db.js";
 import { saveLeague, recordRefreshFailure } from "../src/store.js";
 
@@ -19,15 +21,21 @@ const dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH;
 const db = openDb(dbPath);
 
 try {
-  console.log("Fetching all rosters from ESPN...");
-  const data = await fetchAllRosters();
-  const league = extractLeague(data); // throws on malformed data, BEFORE touching the database
-  saveLeague(db, league, startedAt); // one transaction: all saved, or nothing changed
+  console.log("Fetching rosters and NFL schedule from ESPN...");
+  // Promise.all starts both downloads at once and waits for both, instead
+  // of one after the other. If either fails, it throws.
+  // Python analogy: await asyncio.gather(fetch_rosters(), fetch_pro_teams())
+  const [rosterData, scheduleData] = await Promise.all([fetchAllRosters(), fetchProTeams()]);
+
+  // Both parsers throw on malformed data, BEFORE touching the database.
+  const league = extractLeague(rosterData);
+  const proTeams = extractProTeams(scheduleData);
+  saveLeague(db, league, proTeams, startedAt); // one transaction: all saved, or nothing changed
 
   const seconds = ((Date.now() - startedAt.getTime()) / 1000).toFixed(1);
   console.log(
-    `Saved ${league.teams.length} teams, ${league.players.length} players ` +
-      `(week ${league.scoringPeriod ?? "?"}) to ${dbPath} in ${seconds}s`,
+    `Saved ${league.teams.length} teams, ${league.players.length} players, ` +
+      `${proTeams.length} NFL teams (week ${league.scoringPeriod ?? "?"}) to ${dbPath} in ${seconds}s`,
   );
 } catch (err) {
   // Only the message is printed, never the full error object. Our own error

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Roster from "./Roster";
 import Matchup from "./Matchup";
+import ByeAlerts from "./ByeAlerts";
 
 type Health = { status: string; time: string };
 
@@ -27,6 +28,8 @@ return (
       {health ? <p>Server says: {health.status} at {health.time}</p> : !error && <p>Loading...</p>}
       <h2>This week's matchup</h2>
       <Matchup />
+      <h2>Bye weeks</h2>
+      <ByeAlerts />
       <h2>My roster</h2>
       <Roster />
     </div>

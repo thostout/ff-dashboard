@@ -25,32 +25,21 @@ const SEASON = process.env.ESPN_SEASON ?? "2026";
 // The _ in 10_000 is just a digit separator, same as Python's 10_000.
 const TIMEOUT_MS = 10_000;
 
-// The shared helper every ESPN request goes through. Not exported, so only
-// this file can call it. `query` is the part of the URL after the `?`,
-// which picks the "views" (which slices of data ESPN sends back).
+// Base URL for the season. The backticks make a template string
+// (Python f-string): ${x} inserts x.
+const SEASON_URL = `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/${SEASON}`;
+
+// Lowest-level helper: GET a URL and return its JSON, with a timeout and a
+// status check. Every ESPN request ends up here. Not exported.
 //
 // Return type `Promise<unknown>`: "eventually gives back something whose
-// shape we haven't checked yet". The parsers (roster.ts, matchup.ts) check it.
-async function fetchEspn(query: string): Promise<unknown> {
-  // Config comes from server/.env (loaded by the --env-file flag in `npm run dev`).
-  const leagueId = requireEnv("ESPN_LEAGUE_ID");
-  const swid = requireEnv("ESPN_SWID");
-  const s2 = requireEnv("ESPN_S2");
-
-  // The backticks make a template string (Python f-string): ${x} inserts x.
-  const url =
-    `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/${SEASON}` +
-    `/segments/0/leagues/${leagueId}?${query}`;
-
-  // The two cookies are how ESPN knows the request is from you.
+// shape we haven't checked yet". The parsers (league.ts, matchup.ts, ...) check it.
+async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
   // `signal` cancels the request if ESPN takes longer than TIMEOUT_MS.
-  // Without it, a hung ESPN would hang our route forever. Like Python's
-  // requests.get(url, timeout=10). A timeout throws, and the route's
+  // Without it, a hung ESPN would hang our code forever. Like Python's
+  // requests.get(url, timeout=10). A timeout throws, and callers'
   // try/catch already handles thrown errors.
-  const res = await fetch(url, {
-    headers: { Cookie: `SWID=${swid}; espn_s2=${s2}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
   // IMPORTANT: unlike Python's requests, fetch does NOT raise on 4xx/5xx.
   // res.ok is true only for 2xx, so we check it ourselves.
@@ -62,6 +51,21 @@ async function fetchEspn(query: string): Promise<unknown> {
   return await res.json();
 }
 
+// YOUR private league's data. Needs your login cookies.
+// `query` is the part of the URL after the `?`, which picks the "views"
+// (which slices of data ESPN sends back).
+async function fetchEspn(query: string): Promise<unknown> {
+  // Config comes from server/.env (loaded by the --env-file flag in `npm run dev`).
+  const leagueId = requireEnv("ESPN_LEAGUE_ID");
+  const swid = requireEnv("ESPN_SWID");
+  const s2 = requireEnv("ESPN_S2");
+
+  // The two cookies are how ESPN knows the request is from you.
+  return getJson(`${SEASON_URL}/segments/0/leagues/${leagueId}?${query}`, {
+    Cookie: `SWID=${swid}; espn_s2=${s2}`,
+  });
+}
+
 // `export` lets other files import these. `async` means they wait on the
 // network and return a promise, so callers must `await` them.
 
@@ -70,6 +74,13 @@ async function fetchEspn(query: string): Promise<unknown> {
 // We checked: this returns all 12 teams' players in one request.
 export async function fetchAllRosters() {
   return fetchEspn("view=mRoster&view=mTeam");
+}
+
+// The real NFL teams with their bye weeks (and game schedule). This is
+// PUBLIC data, the same for everyone, so we deliberately send NO cookies.
+// (Never send secrets where they aren't needed.)
+export async function fetchProTeams() {
+  return getJson(`${SEASON_URL}?view=proTeamSchedules_wl`);
 }
 
 // Matchup data: mMatchupScore + mScoreboard = this week's games and scores,
