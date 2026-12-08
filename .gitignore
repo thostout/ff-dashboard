@@ -16,6 +16,9 @@ server/dist/
 *.sqlite
 *.sqlite3
 *.db
+# Extra files SQLite creates next to the database in WAL mode
+*.sqlite-wal
+*.sqlite-shm
 
 # Logs
 *.log

@@ -1,11 +1,17 @@
 // index.ts — the Express server. It defines the routes the React app calls.
 import express from "express";
 import cors from "cors";
-import { fetchLeague, fetchMatchup } from "./espn.js";
-import { extractRosterNames } from "./roster.js";
+import { fetchMatchup } from "./espn.js";
 import { extractMatchup } from "./matchup.js";
+import { openDb } from "./db.js";
+import { getLastRefresh, getRosterNames } from "./store.js";
 
 const app = express();
+
+// Open the database ONCE when the server starts, and reuse it for every
+// request. Opening a file per request would be slow and wasteful.
+// (If DB_PATH isn't set, openDb uses the default server/data/ff.sqlite.)
+const db = openDb(process.env.DB_PATH);
 
 // Lets the React dev server (a different port) call this server.
 // Without it, the browser blocks the requests (CORS).
@@ -16,19 +22,25 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
 });
 
-// Route 2: returns { players: ["Puka Nacua", ...] } for your team.
-// `async` because we await the network call to ESPN.
-// This route only handles HTTP (status codes, JSON replies). Reading ESPN's
-// data is done by extractRosterNames in roster.ts.
-app.get("/api/roster", async (_req, res) => {
+// Route 2: returns { players: ["Puka Nacua", ...], lastRefreshed: "<time>" }.
+// Reads from the DATABASE (filled by `npm run refresh`), not from ESPN.
+// No `async` anymore: node:sqlite is synchronous (no waiting on a network),
+// so there's nothing to await.
+app.get("/api/roster", (_req, res) => {
   try {
-    const data = await fetchLeague();
+    // Has `npm run refresh` ever succeeded? If not, the database is empty.
+    // 503 "Service Unavailable" = "I'm running, but can't answer yet".
+    // The message tells you exactly how to fix it.
+    const last = getLastRefresh(db);
+    if (last === null) {
+      res.status(503).json({ error: "No data yet. Run `npm run refresh` in server/" });
+      return;
+    }
 
     // .env values are always strings, but ESPN's team ids are numbers,
     // so convert. ("12" === 12 is false in JS.)
     const myTeamId = Number(process.env.ESPN_TEAM_ID);
-
-    const players = extractRosterNames(data, myTeamId);
+    const players = getRosterNames(db, myTeamId);
 
     // null = your team id isn't in the league. That's a setup mistake on our
     // side, so 500 ("server error") with a hint about where to look.
@@ -37,15 +49,13 @@ app.get("/api/roster", async (_req, res) => {
       return;
     }
 
-    res.json({ players });
+    // lastRefreshed lets the page show how old the data is.
+    res.json({ players, lastRefreshed: last.finishedAt });
   } catch (err) {
-    // Anything that threw (ESPN down, timeout, bad cookies, broken data) lands
-    // here. Full details go to the server log; the browser only gets a vague
-    // message so internals (and secrets) never leak.
-    // 502 "Bad Gateway" means "the service I depend on (ESPN) failed",
-    // which tells you the problem is upstream, not in our code.
+    // A database error (e.g. the file is corrupted). Details to the server
+    // log only, a generic message to the browser.
     console.error(err);
-    res.status(502).json({ error: "Couldn't get roster from ESPN" });
+    res.status(500).json({ error: "Couldn't read roster from the database" });
   }
 });
 

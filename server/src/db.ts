@@ -1,0 +1,82 @@
+// db.ts — opens the SQLite database and makes sure our tables exist.
+//
+// SQLite = a whole database stored in ONE file (server/data/ff.sqlite).
+// No separate database server to install or run. Node has it built in
+// (`node:sqlite`), just like Python's built-in `import sqlite3`.
+//
+// The table design ("schema") mirrors the types in league.ts:
+//   teams        one row per fantasy team
+//   players      one row per NFL player on any roster
+//   roster_slots one row per (team, player) pair: "player X is on team Y"
+//   refreshes    a log of every `npm run refresh`, success or failure
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Default location: server/data/ff.sqlite. `import.meta.url` is THIS file's
+// location (server/src/db.ts), so "../data/..." is resolved from here, no
+// matter which folder you run the command from.
+// (Python analogy: Path(__file__).parent / "../data/ff.sqlite")
+export const DEFAULT_DB_PATH = fileURLToPath(new URL("../data/ff.sqlite", import.meta.url));
+
+// The schema, written in SQL (the language databases use).
+// `CREATE TABLE IF NOT EXISTS` makes this safe to run every time we open
+// the database: it only creates tables that are missing.
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS teams (
+    id     INTEGER PRIMARY KEY,   -- ESPN's team id; PRIMARY KEY = unique, one row per id
+    name   TEXT NOT NULL,         -- NOT NULL = this column must always have a value
+    abbrev TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS players (
+    id            INTEGER PRIMARY KEY,  -- ESPN's player id
+    full_name     TEXT NOT NULL,
+    position      TEXT,                 -- "QB", "RB", ... (NULL if unknown)
+    pro_team_id   INTEGER,              -- real NFL team, for bye weeks (Step 5)
+    injury_status TEXT                  -- "ACTIVE", "OUT", ... (Step 5.5)
+  );
+
+  CREATE TABLE IF NOT EXISTS roster_slots (
+    -- REFERENCES = "foreign key": must match an existing teams.id / players.id.
+    -- The database itself rejects a slot pointing at a team that doesn't exist.
+    team_id        INTEGER NOT NULL REFERENCES teams(id),
+    player_id      INTEGER NOT NULL REFERENCES players(id),
+    lineup_slot_id INTEGER,            -- ESPN's lineup slot (starter/bench/IR...)
+    -- A pair as the primary key: the same player can't be on the same team twice.
+    PRIMARY KEY (team_id, player_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS refreshes (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,  -- 1, 2, 3... assigned automatically
+    started_at     TEXT NOT NULL,     -- ISO time string, e.g. "2026-12-06T20:15:00.000Z"
+    finished_at    TEXT,
+    ok             INTEGER NOT NULL,  -- SQLite has no true/false: 1 = success, 0 = failure
+    error          TEXT,              -- what went wrong, if ok = 0
+    scoring_period INTEGER            -- which NFL week the data was from
+  );
+`;
+
+// Opens (or creates) the database at `path` and ensures the tables exist.
+// Pass ":memory:" for a throwaway database that lives only in RAM; the tests
+// use that so they never touch your real file.
+export function openDb(path: string = DEFAULT_DB_PATH): DatabaseSync {
+  if (path !== ":memory:") {
+    // Create server/data/ if it doesn't exist yet (like `mkdir -p`,
+    // or Python's os.makedirs(..., exist_ok=True)).
+    mkdirSync(dirname(path), { recursive: true });
+  }
+
+  const db = new DatabaseSync(path);
+
+  // PRAGMA = a SQLite settings command.
+  // foreign_keys: SQLite only enforces REFERENCES if you turn this on.
+  db.exec("PRAGMA foreign_keys = ON;");
+  // WAL ("write-ahead log") mode lets the web server read while the refresh
+  // script is writing, instead of one blocking the other.
+  db.exec("PRAGMA journal_mode = WAL;");
+
+  db.exec(SCHEMA);
+  return db;
+}
