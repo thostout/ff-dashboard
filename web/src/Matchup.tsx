@@ -1,140 +1,113 @@
-// Matchup.tsx — shows your live score this week from the server's /api/matchup.
-// Like Roster.tsx it handles loading, error, empty ("no game"), and success.
-// Two extras because the score is LIVE:
-//   1. It re-fetches every 60 seconds ("polling").
-//   2. If a refresh fails, it keeps showing the last good score with a note,
-//      instead of wiping the page because of one bad request.
-import { useEffect, useState } from "react";
+// Matchup.tsx — the "This week's matchup" card: your live score vs. your
+// opponent's, with a bar showing how close each team is to its projection.
+//
+// It does NOT fetch on its own. App.tsx fetches /api/matchup once a minute
+// and hands the result to BOTH this card and LeagueScores as a "prop"
+// (an input). One request feeds two cards, instead of two requests hitting
+// ESPN for the same data.
+import type { MatchupResponse, TeamScore } from "./types";
+import type { ApiState } from "./useApi";
+import { Badge, Card, type BadgeTone } from "./Card";
 
-// These types mirror server/src/matchup.ts. The web app and server are
-// separate projects, so they can't import each other's code. If the server's
-// shape changes, update these too.
-type TeamScore = { name: string; points: number; projected: number | null };
-type MatchupData = {
-  week: number;
-  isPlayoff: boolean;
-  me: TeamScore;
-  opponent: TeamScore | null; // null = bye week
-  status: "in_progress" | "won" | "lost" | "tie";
-};
+const TITLE = "Matchup";
 
-const MATCHUP_URL = "http://localhost:3001/api/matchup";
-const REFRESH_MS = 60_000; // 60 seconds
-
-// Plain-English labels for each status. `Record<A, B>` is a dict type whose
-// keys are exactly the four statuses, so TypeScript errors if we miss one.
-const STATUS_LABEL: Record<MatchupData["status"], string> = {
-  in_progress: "In progress",
-  won: "You won!",
-  lost: "You lost",
-  tie: "Tie",
+// Plain-English label and color for each status. `Record<A, B>` is a dict
+// type whose keys are exactly the four statuses, so TypeScript errors if we
+// miss one.
+const STATUS: Record<"in_progress" | "won" | "lost" | "tie", { label: string; tone: BadgeTone }> = {
+  in_progress: { label: "LIVE", tone: "muted" },
+  won: { label: "WON", tone: "ok" },
+  lost: { label: "LOST", tone: "danger" },
+  tie: { label: "TIE", tone: "muted" },
 };
 
 // Shows a score with 1 decimal place (ESPN projections have ~8).
 // Python analogy: f"{x:.1f}"
 const fmt = (x: number) => x.toFixed(1);
 
-export default function Matchup() {
-  // `undefined` = haven't loaded anything yet.
-  // `null`      = loaded, and the server says there's no game this week.
-  // MatchupData = loaded, here's the game.
-  // Using two different "empty" values keeps those two states separate.
-  const [matchup, setMatchup] = useState<MatchupData | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+// One team's line: name, big score, and a bar. `scale` is the biggest number
+// on the card, so both bars are measured against the same ruler.
+function TeamLine({ team, scale, leading }: { team: TeamScore; scale: number; leading: boolean }) {
+  // Percent of the bar to fill. Math.min caps it at 100 in case a team
+  // beats its projection. Python analogy: min(100, points / scale * 100).
+  const pct = scale > 0 ? Math.min(100, (team.points / scale) * 100) : 0;
+  return (
+    <div className="team-line">
+      <div className="row-line">
+        <span className={leading ? "team-name leading" : "team-name"}>{team.name}</span>
+        <span className="score">{fmt(team.points)}</span>
+      </div>
+      {/* The bar: an empty track with a filled part `pct`% wide. */}
+      <div className="bar" aria-hidden="true">
+        <div className="bar-fill" style={{ width: `${pct}%` }} />
+      </div>
+      {team.projected !== null && <div className="muted small mono">PROJ {fmt(team.projected)}</div>}
+    </div>
+  );
+}
 
-  useEffect(() => {
-    // async function = can use `await` inside (same idea as Python's async def).
-    async function load() {
-      try {
-        const res = await fetch(MATCHUP_URL);
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error ?? `Server returned ${res.status}`);
-        setMatchup(body.matchup ?? null);
-        setError(null); // a good refresh clears any old error
-        setUpdatedAt(new Date());
-      } catch (err) {
-        // Note: we do NOT clear `matchup` here, so the last good score stays up.
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    }
+export default function Matchup({ state }: { state: ApiState<MatchupResponse> }) {
+  const { data, error, updatedAt } = state;
 
-    load(); // once right away...
-    const timer = setInterval(load, REFRESH_MS); // ...then every 60s
-
-    // "Cleanup function": React runs it when this component leaves the page.
-    // Without it, the timer would keep firing forever in the background
-    // (a "memory leak"). Python analogy: the `finally` / `__exit__` that
-    // stops a background thread.
-    return () => clearInterval(timer);
-  }, []);
-
-  // --- Pick what to show (order matters, like Roster.tsx) ---
   // Nothing loaded yet: either still loading, or the very first request failed.
-  if (matchup === undefined) {
-    return error ? <p>Couldn't load matchup: {error}</p> : <p>Loading matchup...</p>;
-  }
-
-  // Shown under the score when a refresh failed but we have older data.
-  // `toLocaleTimeString` formats the time for your computer's locale, e.g. "8:42:10 PM".
-  const staleNote =
-    error && updatedAt ? (
-      <p>
-        <small>Couldn't update ({error}). Showing data from {updatedAt.toLocaleTimeString()}.</small>
-      </p>
-    ) : null;
-
-  // Empty state: no game this week.
-  if (matchup === null) {
+  if (data === undefined) {
     return (
-      <>
-        <p>No matchup this week. The playoff schedule may not be set yet.</p>
-        {staleNote}
-      </>
+      <Card index={2} title={TITLE} area="matchup">
+        <p className="muted">{error ? `Couldn't load matchup: ${error}` : "Loading matchup..."}</p>
+      </Card>
     );
   }
 
-  // Success: show the scoreboard.
-  // `<>...</>` is a "fragment": groups elements without adding an extra box.
-  const { me, opponent } = matchup; // "destructuring": like `me, opponent = m.me, m.opponent`
+  // Shown at the bottom when a refresh failed but we still have older data.
+  const footer = (
+    <p className="muted small mono card-foot">
+      {error && updatedAt
+        ? `Update failed (${error}). Showing ${updatedAt.toLocaleTimeString()}.`
+        : updatedAt && `UPDATED ${updatedAt.toLocaleTimeString()} · EVERY 60S`}
+    </p>
+  );
+
+  const m = data.matchup;
+  // Empty state: no game this week.
+  if (m === null) {
+    return (
+      <Card index={2} title={TITLE} area="matchup">
+        <p>No matchup this week. Playoff schedule may not be set.</p>
+        {footer}
+      </Card>
+    );
+  }
+
+  const { me, opponent } = m; // "destructuring": like `me, opponent = m.me, m.opponent`
+  const status = STATUS[m.status];
+  // The ruler for both bars: the largest score or projection on the card.
+  // `?? 0` turns a missing projection into 0 so Math.max ignores it.
+  const scale = Math.max(me.points, me.projected ?? 0, opponent?.points ?? 0, opponent?.projected ?? 0);
+
   return (
-    <>
-      <p>
-        Week {matchup.week}
-        {matchup.isPlayoff && " (Playoffs)"} · {STATUS_LABEL[matchup.status]}
-      </p>
+    <Card
+      index={2}
+      title={TITLE}
+      area="matchup"
+      note={
+        <>
+          {m.isPlayoff && "PLAYOFFS "}
+          <Badge tone={status.tone}>{status.label}</Badge>
+        </>
+      }
+    >
       {opponent === null ? (
         <p>
           {me.name}: bye week ({fmt(me.points)} pts)
         </p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Team</th>
-              <th>Points</th>
-              <th>Projected</th>
-            </tr>
-          </thead>
-          <tbody>
-            {/* Same row layout for both teams, so build it from a list. */}
-            {[me, opponent].map((t) => (
-              <tr key={t.name}>
-                <td>{t.name}</td>
-                <td>{fmt(t.points)}</td>
-                {/* "—" when ESPN didn't send a projection */}
-                <td>{t.projected === null ? "—" : fmt(t.projected)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          {/* "Leading" only counts once somebody has scored. */}
+          <TeamLine team={me} scale={scale} leading={me.points > opponent.points} />
+          <TeamLine team={opponent} scale={scale} leading={opponent.points > me.points} />
+        </>
       )}
-      {updatedAt && (
-        <p>
-          <small>Updated {updatedAt.toLocaleTimeString()} · refreshes every minute</small>
-        </p>
-      )}
-      {staleNote}
-    </>
+      {footer}
+    </Card>
   );
 }

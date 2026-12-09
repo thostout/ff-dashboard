@@ -18,7 +18,7 @@ export function describePlayer(p: RosterRow): string {
   return `${p.name} (${p.position ?? "?"}, ${p.nflTeam ?? "FA"})`;
 }
 
-// Short injury badge text for the roster table, or null if healthy.
+// Short injury badge text for the roster table, or null if healthy (e.g. "Q").
 // (The lineup check computes its own labels on the server; this one is just
 // for showing everyone's status in the table.)
 const STATUS_BADGE: Record<string, string> = {
@@ -31,4 +31,13 @@ const STATUS_BADGE: Record<string, string> = {
 export function statusBadge(status: string | null): string | null {
   if (status === null || status === "ACTIVE" || status === "NORMAL") return null;
   return STATUS_BADGE[status] ?? status;
+}
+
+// Which color a status label gets (Step 5.75). Red = WON'T play this week;
+// everything else (Q, D, or a status we've never seen) = amber, "might not
+// play". That matches the server's rule in lineupCheck.ts, where unknown
+// statuses count as "questionable".
+const WONT_PLAY = new Set(["BYE", "OUT", "IR", "SUSP", "FA"]); // Python: a set literal
+export function labelTone(label: string): "danger" | "warn" {
+  return WONT_PLAY.has(label) ? "danger" : "warn";
 }
