@@ -1,6 +1,7 @@
 // Roster.tsx — the "My roster" card, from /api/roster. Players are grouped
 // under Starters / Bench / IR, each row showing the position, the name
-// with any injury badge, NFL team, this week's game, and bye week.
+// with any injury badge, NFL team, this week's game, bye week, and (Step 6)
+// expected points per game, value over replacement, and position rank.
 // Players whose NFL team is on bye THIS week are shown in red.
 // It handles all FOUR states a data-driven page can be in:
 // loading, error, empty, and success.
@@ -29,11 +30,20 @@ function formatRefreshed(iso: string): string {
   });
 }
 
+// "+4.2" / "-3.9" / "0.0": always one decimal, with a sign so above/below
+// replacement is obvious at a glance. (-0.0 would look odd, so it's 0.0.)
+function formatVor(vor: number): string {
+  const r = Math.round(vor * 10) / 10;
+  if (r === 0) return "0.0";
+  return (r > 0 ? "+" : "") + r.toFixed(1); // toFixed(1) = Python's f"{r:.1f}"
+}
+
 // One table row. Pulled out into its own component so the main function
 // stays readable (like splitting a long Python function into helpers).
 function PlayerRow({ p, currentWeek }: { p: RosterRow; currentWeek: number | null }) {
   const onByeNow = currentWeek !== null && p.byeWeek === currentWeek;
   const injury = statusBadge(p.injuryStatus); // "Q", "OUT", ... or null if healthy
+  const v = p.value ?? null; // { ppg, vor, posRank } or null
   return (
     // className adds the red "on-bye" style only when it applies.
     // (In JSX it's `className`, not `class`, because `class` is a reserved
@@ -54,6 +64,11 @@ function PlayerRow({ p, currentWeek }: { p: RosterRow; currentWeek: number | nul
       </td>
       {/* hide-narrow: this column is dropped on phone screens (index.css) */}
       <td className="hide-narrow muted mono num">{p.byeWeek ?? "—"}</td>
+      {/* Step 6 value columns. `v &&` guards: "—" when the player has no value. */}
+      <td className="hide-narrow mono num">{v ? v.ppg.toFixed(1) : "—"}</td>
+      {/* Above replacement in full ink, at or below it muted. */}
+      <td className={`mono num${v && v.vor > 0 ? "" : " muted"}`}>{v ? formatVor(v.vor) : "—"}</td>
+      <td className="hide-narrow muted mono num">{v && p.position ? `${p.position}${v.posRank}` : "—"}</td>
     </tr>
   );
 }
@@ -81,7 +96,7 @@ export default function Roster() {
   const ageNote = lastRefreshed && (
     <p className="muted small mono card-foot">
       Data from {formatRefreshed(lastRefreshed)}
-      {currentWeek !== null && ` (week ${currentWeek})`}. Run <code>npm run refresh</code> in server/ to update.
+      {currentWeek !== null && ` (week ${currentWeek})`}. Press REFRESH at the top to update.
     </p>
   );
 
@@ -107,6 +122,9 @@ export default function Roster() {
               <th>NFL</th>
               <th>This week</th>
               <th className="hide-narrow num">Bye</th>
+              <th className="hide-narrow num" title="Expected fantasy points per game">PPG</th>
+              <th className="num" title="Points per game above a free replacement at the same position">Value</th>
+              <th className="hide-narrow num" title="Rank at his position in the league">Rank</th>
             </tr>
           </thead>
           {/* One <tbody> per group. A table may have several, which is the
@@ -117,9 +135,9 @@ export default function Roster() {
             return (
               <tbody key={slot}>
                 <tr className="group-head">
-                  {/* colSpan: one cell stretched across all 5 columns */}
+                  {/* colSpan: one cell stretched across all 8 columns */}
                   {/* padStart: "9" -> "09", so counts line up */}
-                  <th colSpan={5}>
+                  <th colSpan={8}>
                     {label} <span className="muted">{String(group.length).padStart(2, "0")}</span>
                   </th>
                 </tr>

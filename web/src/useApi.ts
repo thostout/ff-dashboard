@@ -13,6 +13,12 @@ import { useEffect, useState } from "react";
 // so Step 10 (deploy) only has to change it here.
 export const API_BASE = "http://localhost:3001";
 
+// The name of a browser event fired after the REFRESH button saves new data.
+// Every useApi on the page listens for it and re-fetches, so all cards update
+// together without reloading the page. (An "event" is a broadcast: the button
+// doesn't need to know which cards exist. Python analogy: a signal/callback list.)
+export const DATA_REFRESHED = "ff:data-refreshed";
+
 // What every caller gets back. `T` is a "type parameter" (a generic): the
 // caller says what shape the data has, e.g. useApi<LineupCheck>(...).
 // Python analogy: typing.Generic / list[T].
@@ -53,13 +59,16 @@ export function useApi<T>(path: string, refreshMs?: number): ApiState<T> {
 
     load(); // once right away...
     const timer = refreshMs ? setInterval(load, refreshMs) : undefined; // ...then repeat, if asked
+    window.addEventListener(DATA_REFRESHED, load); // ...and after every REFRESH
 
     // Cleanup: React runs this when the component leaves the page (or the
     // path changes). Stops the timer so it doesn't fire forever in the
-    // background, and marks in-flight requests as unwanted.
+    // background, stops listening for refreshes, and marks in-flight
+    // requests as unwanted.
     return () => {
       cancelled = true;
       if (timer) clearInterval(timer);
+      window.removeEventListener(DATA_REFRESHED, load);
     };
   }, [path, refreshMs]); // re-run only if these change
   return state;

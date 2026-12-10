@@ -9,6 +9,7 @@ function p(name: string, extra: Partial<RosterRow> = {}): RosterRow {
   // Partial<RosterRow> = "a RosterRow where every field is optional",
   // so a test passes only the fields it cares about.
   return {
+    playerId: 0, // these tests don't look at ids
     name,
     position: "RB",
     nflTeam: "KC",

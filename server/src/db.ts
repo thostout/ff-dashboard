@@ -71,6 +71,26 @@ const SCHEMA = `
     PRIMARY KEY (pro_team_id, week)
   );
 
+  -- Step 6: the numbers the valuation needs, one row per player.
+  -- A SEPARATE table instead of new columns on players: CREATE TABLE IF NOT
+  -- EXISTS can add a missing table to your existing database file, but it
+  -- can't add columns to a table that's already there. So no "migration"
+  -- step is needed. REAL = a decimal number (SQLite's float).
+  CREATE TABLE IF NOT EXISTS player_stats (
+    player_id      INTEGER PRIMARY KEY REFERENCES players(id),  -- one row per player
+    season_points  REAL,     -- actual fantasy points this season (NULL = unknown)
+    games_played   INTEGER,
+    ros_projected  REAL,     -- ESPN's projection for the rest of the season
+    week_projected REAL      -- ESPN's projection for the current week
+  );
+
+  -- How many of each lineup slot every team starts with (Step 6), e.g.
+  -- slot 2 (RB) -> 2, slot 23 (FLEX) -> 1. Same for every team in the league.
+  CREATE TABLE IF NOT EXISTS lineup_slots (
+    slot_id INTEGER PRIMARY KEY,
+    count   INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS refreshes (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,  -- 1, 2, 3... assigned automatically
     started_at     TEXT NOT NULL,     -- ISO time string, e.g. "2026-12-06T20:15:00.000Z"

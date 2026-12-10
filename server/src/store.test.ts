@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "./db.js";
-import { saveLeague, recordRefreshFailure, getLastRefresh, getMyRoster } from "./store.js";
+import { saveLeague, recordRefreshFailure, getLastRefresh, getMyRoster, getValuationInputs } from "./store.js";
 import type { League, Player } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
 
@@ -33,6 +33,15 @@ function sampleLeague(): League {
       { teamId: 1, playerId: 100, lineupSlotId: 2 },
       { teamId: 1, playerId: 101, lineupSlotId: 4 },
       { teamId: 2, playerId: 200, lineupSlotId: 17 },
+    ],
+    // Step 6: Zed has full stats, Amy has gaps (nulls), Bo has none at all.
+    stats: [
+      { playerId: 100, seasonPoints: 120, gamesPlayed: 10, rosProjected: 60, weekProjected: 12.5 },
+      { playerId: 101, seasonPoints: null, gamesPlayed: null, rosProjected: 40, weekProjected: null },
+    ],
+    lineupSlots: [
+      { slotId: 2, count: 2 }, // RB
+      { slotId: 23, count: 1 }, // FLEX
     ],
   };
 }
@@ -96,6 +105,7 @@ describe("store", () => {
     const next = sampleLeague();
     next.players = next.players.filter((p) => p.id !== 100);
     next.rosterSlots = next.rosterSlots.filter((s) => s.playerId !== 100);
+    next.stats = next.stats.filter((s) => s.playerId !== 100); // his stats go too
     saveLeague(db, snap(next), START);
 
     expect(names(db, 1)).toEqual(["Amy Receiver"]);
@@ -182,11 +192,11 @@ describe("store", () => {
       saveLeague(db, snap(mixedLeague()), START);
       // No week passed -> game fields are null. `...NO_GAME` copies them in.
       expect(getMyRoster(db, 1)).toEqual([
-        { name: "Amy Receiver", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
-        { name: "Una Known", position: "RB", nflTeam: null, byeWeek: null, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
-        { name: "Zed Back", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
-        { name: "Ben Bench", position: "TE", nflTeam: "ARI", byeWeek: 14, slot: "bench", injuryStatus: "ACTIVE", ...NO_GAME },
-        { name: "Ivy Injured", position: "RB", nflTeam: "ARI", byeWeek: 14, slot: "ir", injuryStatus: "OUT", ...NO_GAME },
+        { playerId: 101, name: "Amy Receiver", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
+        { playerId: 104, name: "Una Known", position: "RB", nflTeam: null, byeWeek: null, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
+        { playerId: 100, name: "Zed Back", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
+        { playerId: 102, name: "Ben Bench", position: "TE", nflTeam: "ARI", byeWeek: 14, slot: "bench", injuryStatus: "ACTIVE", ...NO_GAME },
+        { playerId: 103, name: "Ivy Injured", position: "RB", nflTeam: "ARI", byeWeek: 14, slot: "ir", injuryStatus: "OUT", ...NO_GAME },
       ]);
     });
 
@@ -220,6 +230,39 @@ describe("store", () => {
       saveLeague(db, snap(sampleLeague()), START);
       expect(count(db, "pro_teams")).toBe(2);
       expect(count(db, "pro_games")).toBe(2);
+    });
+  });
+
+  // --- getValuationInputs (Step 6) ---------------------------------------
+  describe("getValuationInputs", () => {
+    it("returns every rostered player in the league with stats, slots, and team count", () => {
+      saveLeague(db, snap(sampleLeague()), START);
+      const inputs = getValuationInputs(db);
+
+      expect(inputs.teamCount).toBe(3);
+      expect(inputs.lineupSlots).toEqual([
+        { slotId: 2, count: 2 },
+        { slotId: 23, count: 1 },
+      ]);
+      // All 3 rostered players from BOTH teams (sorted by id), not just team 1.
+      expect(inputs.players).toEqual([
+        { playerId: 100, position: "RB", byeWeek: 5, seasonPoints: 120, gamesPlayed: 10, rosProjected: 60 },
+        // Gaps in ESPN data stay null.
+        { playerId: 101, position: "RB", byeWeek: 5, seasonPoints: null, gamesPlayed: null, rosProjected: 40 },
+        // No stats row at all: still listed (LEFT JOIN), with null stats.
+        { playerId: 200, position: "RB", byeWeek: 5, seasonPoints: null, gamesPlayed: null, rosProjected: null },
+      ]);
+    });
+
+    it("is empty before the first refresh", () => {
+      expect(getValuationInputs(db)).toEqual({ players: [], lineupSlots: [], teamCount: 0 });
+    });
+
+    it("replaces stats and slots on each save (no duplicates)", () => {
+      saveLeague(db, snap(sampleLeague()), START);
+      saveLeague(db, snap(sampleLeague()), START);
+      expect(count(db, "player_stats")).toBe(2);
+      expect(count(db, "lineup_slots")).toBe(2);
     });
   });
 });

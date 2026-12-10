@@ -70,10 +70,11 @@ async function fetchEspn(query: string): Promise<unknown> {
 // network and return a promise, so callers must `await` them.
 
 // EVERY team's roster, for the database refresh (scripts/refresh.ts).
-// mRoster = players on each roster, mTeam = team names/records.
+// mRoster = players on each roster (with their stats), mTeam = team
+// names/records, mSettings = lineup slot counts (Step 6 valuation).
 // We checked: this returns all 12 teams' players in one request.
 export async function fetchAllRosters() {
-  return fetchEspn("view=mRoster&view=mTeam");
+  return fetchEspn("view=mRoster&view=mTeam&view=mSettings");
 }
 
 // The real NFL teams with their bye weeks (and game schedule). This is
