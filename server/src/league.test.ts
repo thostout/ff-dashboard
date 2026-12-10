@@ -29,8 +29,20 @@ function team(id: number, entries: object[], extra: Record<string, unknown> = {}
   return { id, name: `Team Name ${id}`, abbrev: `T${id}`, roster: { entries }, ...extra };
 }
 
-// The whole response.
-const league = (teams: object[]) => ({ scoringPeriodId: 13, teams });
+// The whole response. seasonId matters for stats (Step 6): only this
+// season's numbers count.
+const league = (teams: object[], extra: Record<string, unknown> = {}) => ({
+  seasonId: 2026,
+  scoringPeriodId: 13,
+  teams,
+  ...extra,
+});
+
+// One entry of a player's `stats` list. source 0 = actual, 1 = projected;
+// split 0 = season, 1 = one week.
+function stat(source: number, split: number, appliedTotal: number, extra: Record<string, unknown> = {}) {
+  return { seasonId: 2026, statSourceId: source, statSplitTypeId: split, scoringPeriodId: 0, appliedTotal, ...extra };
+}
 
 // --- Tests --------------------------------------------------------------
 describe("extractLeague", () => {
@@ -122,5 +134,49 @@ describe("extractLeague", () => {
   // The fail-safe check: never return "zero players" for the database to save.
   it("throws when no team has any players", () => {
     expect(() => extractLeague(league([team(1, []), team(2, [])]))).toThrow("no rostered players");
+  });
+
+  // --- Stats and lineup slots (Step 6) -------------------------------------
+  it("reads this season's actual, rest-of-season, and this week's numbers", () => {
+    const stats = [
+      stat(0, 0, 308.5, { appliedAverage: 28.05 }), // actual season: 11 games
+      stat(1, 0, 135.9), // projected rest of season
+      stat(1, 1, 23.8, { scoringPeriodId: 13 }), // projected THIS week
+      stat(1, 1, 99, { scoringPeriodId: 12 }), // last week's projection: ignored
+      stat(0, 0, 999, { seasonId: 2025, appliedAverage: 50 }), // LAST season: ignored
+    ];
+    const result = extractLeague(league([team(1, [entry(100, { stats })])]));
+    expect(result.stats).toEqual([
+      { playerId: 100, seasonPoints: 308.5, gamesPlayed: 11, rosProjected: 135.9, weekProjected: 23.8 },
+    ]);
+  });
+
+  it("uses nulls for missing stats, and 0 games when the average is 0", () => {
+    const result = extractLeague(
+      league([team(1, [entry(100), entry(101, { stats: [stat(0, 0, 0, { appliedAverage: 0 })] })])]),
+    );
+    expect(result.stats).toEqual([
+      { playerId: 100, seasonPoints: null, gamesPlayed: null, rosProjected: null, weekProjected: null },
+      { playerId: 101, seasonPoints: 0, gamesPlayed: 0, rosProjected: null, weekProjected: null },
+    ]);
+  });
+
+  it("ignores all stats when the response has no seasonId (can't tell which season)", () => {
+    const data = { ...league([team(1, [entry(100, { stats: [stat(1, 0, 50)] })])]), seasonId: undefined };
+    expect(extractLeague(data).stats[0].rosProjected).toBeNull();
+  });
+
+  it("reads lineup slot counts, keeping only slots that exist", () => {
+    const settings = { rosterSettings: { lineupSlotCounts: { "0": 1, "2": 2, "3": 0, "23": 1, "20": 7 } } };
+    expect(extractLeague(league([team(1, [entry(100)])], { settings })).lineupSlots).toEqual([
+      { slotId: 0, count: 1 },
+      { slotId: 2, count: 2 },
+      { slotId: 20, count: 7 },
+      { slotId: 23, count: 1 },
+    ]);
+  });
+
+  it("returns no lineup slots (not an error) when settings are missing", () => {
+    expect(extractLeague(league([team(1, [entry(100)])])).lineupSlots).toEqual([]);
   });
 });

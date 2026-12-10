@@ -97,6 +97,23 @@ code {
   font: 11px var(--mono);
   letter-spacing: 0.06em;
 }
+/* REFRESH: a flat text button, same look as the theme switch. */
+.text-button {
+  all: unset;
+  cursor: pointer;
+}
+.text-button:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.text-button:disabled {
+  cursor: progress; /* the "busy" cursor while it runs */
+  color: var(--muted);
+}
+.text-button:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
 /* LIGHT / DARK: flat text buttons, the active one underlined. */
 .theme-switch {
   display: flex;

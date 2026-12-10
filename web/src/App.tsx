@@ -9,6 +9,7 @@ import LeagueScores from "./LeagueScores";
 import ByeAlerts from "./ByeAlerts";
 import LineupCheck from "./LineupCheck";
 import StandingsStrip from "./StandingsStrip";
+import RefreshButton from "./RefreshButton";
 import { useApi } from "./useApi";
 import { useTheme, type Theme } from "./theme";
 import type { Health, MatchupResponse } from "./types";
@@ -58,6 +59,7 @@ function App() {
         <nav className="topbar-meta">
           {week !== undefined && <span>WK {String(week).padStart(2, "0")}</span>}
           <ServerStatus />
+          <RefreshButton />
           <ThemeSwitch theme={theme} setTheme={setTheme} />
         </nav>
       </header>

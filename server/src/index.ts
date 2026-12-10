@@ -6,7 +6,9 @@ import { fetchMatchup } from "./espn.js";
 import { extractMatchup, extractLeagueScoreboard } from "./matchup.js";
 import { extractStandings } from "./standings.js";
 import { openDb } from "./db.js";
-import { getLastRefresh, getMyRoster } from "./store.js";
+import { getLastRefresh, getMyRoster, getValuationInputs } from "./store.js";
+import { valuePlayers } from "./valuation.js";
+import { refreshFromEspn } from "./refreshData.js";
 import { findByeConflicts } from "./conflicts.js";
 import { checkLineup } from "./lineupCheck.js";
 import { isStale } from "./freshness.js";
@@ -66,7 +68,9 @@ function requireWeek(last: { scoringPeriod: number | null }, res: Response): num
 
 // Route 2: your roster, one row per player:
 //   { players: [{ name, position, nflTeam, byeWeek, slot, injuryStatus,
-//                 opponent, isHome, kickoff }, ...], currentWeek, lastRefreshed }
+//                 opponent, isHome, kickoff, value }, ...], currentWeek, lastRefreshed }
+// `value` (Step 6) is { ppg, vor, posRank }, or null when we can't value
+// the player (unknown week, no position, no league settings yet).
 // No `async`: node:sqlite is synchronous (no waiting on a network).
 app.get("/api/roster", (_req, res) => {
   try {
@@ -75,9 +79,21 @@ app.get("/api/roster", (_req, res) => {
 
     // currentWeek lets the page highlight players on bye this week.
     // lastRefreshed lets the page show how old the data is.
+    // Value every rostered player in the league (pure math on the database,
+    // no ESPN call), then attach each of OUR players' values to their row.
+    // Without a current week we can't count games left, so no values.
+    const week = loaded.last.scoringPeriod;
+    const values = week === null ? new Map() : valuePlayers(getValuationInputs(db), week).values;
+    const players = loaded.roster.map((p) => {
+      const v = values.get(p.playerId);
+      // `...p` copies every field of the row (like Python's {**p, "value": ...}).
+      // We send only what the page shows, not overallRank.
+      return { ...p, value: v ? { ppg: v.ppg, vor: v.vor, posRank: v.posRank } : null };
+    });
+
     res.json({
-      players: loaded.roster,
-      currentWeek: loaded.last.scoringPeriod,
+      players,
+      currentWeek: week,
       lastRefreshed: loaded.last.finishedAt,
     });
   } catch (err) {
@@ -156,6 +172,35 @@ app.get("/api/matchup", async (_req, res) => {
     // server log only; the browser gets a generic message.
     console.error(err);
     res.status(502).json({ error: "Couldn't get matchup from ESPN" });
+  }
+});
+
+// Route 6: the page's REFRESH button. Runs the same code as `npm run refresh`
+// (so you don't need a terminal, or to be in the right folder).
+// POST, not GET: it CHANGES data. GET is for reading only; browsers and tools
+// may re-send or prefetch a GET, which must never trigger a write.
+//   200 { ok: true, week, players, finishedAt }  |  409 already running  |  502 ESPN failed
+let refreshing = false; // a simple lock: one refresh at a time
+app.post("/api/refresh", async (_req, res) => {
+  // A double-click would otherwise start two ESPN downloads that race to
+  // write the database. 409 "Conflict" = "busy, try again in a moment".
+  if (refreshing) {
+    res.status(409).json({ error: "A refresh is already running" });
+    return;
+  }
+  refreshing = true;
+  try {
+    const s = await refreshFromEspn(db);
+    res.json({ ok: true, week: s.week, players: s.players, finishedAt: new Date().toISOString() });
+  } catch (err) {
+    // Already recorded in the refreshes table. The message is our own
+    // wording (no URL, no cookies), so it's safe to show on the page;
+    // usually "ESPN rejected the cookies" or a timeout.
+    console.error(err);
+    const message = err instanceof Error ? err.message : String(err);
+    res.status(502).json({ error: `Refresh failed: ${message}` });
+  } finally {
+    refreshing = false; // always unlock, even after a failure
   }
 });
 

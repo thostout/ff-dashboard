@@ -20,11 +20,24 @@ export type Player = {
   injuryStatus: string | null; // "ACTIVE", "QUESTIONABLE", "OUT", ... (Step 5.5)
 };
 export type RosterSlot = { teamId: number; playerId: number; lineupSlotId: number | null };
+// Step 6: the numbers the valuation needs, one row per player. Any field can
+// be null when ESPN didn't send it (real data has gaps).
+export type PlayerStats = {
+  playerId: number;
+  seasonPoints: number | null; // actual fantasy points this season
+  gamesPlayed: number | null; // games that produced those points
+  rosProjected: number | null; // ESPN's projected points for the REST of the season
+  weekProjected: number | null; // ESPN's projection for the current week
+};
+// How many of each lineup slot every team has, e.g. { slotId: 2, count: 2 } = 2 RBs.
+export type LineupSlotCount = { slotId: number; count: number };
 export type League = {
   scoringPeriod: number | null; // the current week
   teams: Team[]; // `Team[]` = "a list of Team" (Python: list[Team])
   players: Player[];
   rosterSlots: RosterSlot[];
+  stats: PlayerStats[]; // Step 6
+  lineupSlots: LineupSlotCount[]; // Step 6; [] if settings weren't sent
 };
 
 // ESPN stores positions as numbers. This "lookup table" translates them.
@@ -42,6 +55,62 @@ const POSITIONS: Record<number, string> = {
 // (ESPN sometimes sends "" for "no injury status".)
 const textOrNull = (s: unknown): string | null => (typeof s === "string" && s !== "" ? s : null);
 
+// --- Stats (Step 6) -------------------------------------------------------
+// Each player has a `stats` list mixing several kinds of numbers. Two codes
+// tell them apart (confirmed on real data):
+//   statSourceId:    0 = actual points, 1 = ESPN's projection
+//   statSplitTypeId: 0 = whole season,  1 = one week (scoringPeriodId says which)
+// Each entry also has a seasonId, and last season's numbers are in there
+// too, so we must filter by the current season.
+const ACTUAL = 0;
+const PROJECTED = 1;
+const SEASON = 0;
+const WEEK = 1;
+
+function extractStats(playerId: number, p: Record<string, unknown>, season: number | null, week: number | null): PlayerStats {
+  // Keep only well-formed entries from this season.
+  const list = Array.isArray(p.stats) ? p.stats.filter(isObject).filter((s) => season !== null && s.seasonId === season) : [];
+  // Finds the first entry with the given source and split (and week, if given).
+  const find = (source: number, split: number, period?: number | null) =>
+    list.find(
+      (s) =>
+        s.statSourceId === source &&
+        s.statSplitTypeId === split &&
+        (period === undefined || s.scoringPeriodId === period),
+    );
+
+  const actual = find(ACTUAL, SEASON);
+  const total = numberOrNull(actual?.appliedTotal);
+  const average = numberOrNull(actual?.appliedAverage);
+  // ESPN gives total and per-game average but not the game count, so we
+  // work it out: total / average, rounded (e.g. 308.5 / 28.05 = 11 games).
+  let gamesPlayed: number | null = null;
+  if (total !== null) gamesPlayed = average !== null && average > 0 ? Math.round(total / average) : 0;
+
+  return {
+    playerId,
+    seasonPoints: total,
+    gamesPlayed,
+    rosProjected: numberOrNull(find(PROJECTED, SEASON)?.appliedTotal),
+    weekProjected: week === null ? null : numberOrNull(find(PROJECTED, WEEK, week)?.appliedTotal),
+  };
+}
+
+// settings.rosterSettings.lineupSlotCounts looks like { "0": 1, "2": 2, "20": 7, ... }
+// (slot id -> how many). We keep the slots that actually exist (count > 0).
+function extractLineupSlots(data: Record<string, unknown>): LineupSlotCount[] {
+  const settings = isObject(data.settings) ? data.settings : {};
+  const counts = isObject(settings.rosterSettings) ? settings.rosterSettings.lineupSlotCounts : undefined;
+  if (!isObject(counts)) return []; // settings not sent: no valuation, but not an error
+  const slots: LineupSlotCount[] = [];
+  for (const [key, value] of Object.entries(counts)) {
+    const slotId = Number(key);
+    const count = numberOrNull(value);
+    if (!Number.isNaN(slotId) && count !== null && count > 0) slots.push({ slotId, count });
+  }
+  return slots;
+}
+
 export function extractLeague(data: unknown): League {
   if (!isObject(data) || !Array.isArray(data.teams)) {
     throw new Error("ESPN response had no teams list (cookies may be expired)");
@@ -52,6 +121,9 @@ export function extractLeague(data: unknown): League {
   // twice, the second one just overwrites the first: no duplicate rows.
   const players = new Map<number, Player>();
   const rosterSlots: RosterSlot[] = [];
+  const stats = new Map<number, PlayerStats>(); // keyed by player id, like `players`
+  const season = numberOrNull(data.seasonId);
+  const week = numberOrNull(data.scoringPeriodId);
 
   // `for (const x of list)` is Python's `for x in list:`.
   // `.entries()` gives (index, value) pairs, like Python's enumerate().
@@ -86,6 +158,7 @@ export function extractLeague(data: unknown): League {
         // field, but in real data it's always "NORMAL", so it's useless.)
         injuryStatus: textOrNull(p.injuryStatus),
       });
+      stats.set(playerId, extractStats(playerId, p, season, week));
       rosterSlots.push({ teamId, playerId, lineupSlotId: numberOrNull(entry.lineupSlotId) });
     }
   }
@@ -97,9 +170,11 @@ export function extractLeague(data: unknown): League {
   }
 
   return {
-    scoringPeriod: numberOrNull(data.scoringPeriodId),
+    scoringPeriod: week,
     teams,
     players: [...players.values()], // Map -> plain list (Python: list(d.values()))
     rosterSlots,
+    stats: [...stats.values()],
+    lineupSlots: extractLineupSlots(data),
   };
 }

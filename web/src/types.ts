@@ -7,6 +7,7 @@ export type Slot = "starter" | "bench" | "ir";
 
 // One player on your roster (from /api/roster, and inside /api/byes).
 export type RosterRow = {
+  playerId: number;
   name: string;
   position: string | null;
   nflTeam: string | null; // null = not on an NFL team (released)
@@ -17,6 +18,15 @@ export type RosterRow = {
   opponent: string | null;
   isHome: boolean | null;
   kickoff: string | null; // ISO time (UTC)
+  // Step 6: rest-of-season value (only sent by /api/roster). null = can't be valued.
+  value?: PlayerValue | null;
+};
+
+// How much a player is worth (mirrors server/src/valuation.ts).
+export type PlayerValue = {
+  ppg: number; // expected fantasy points per game
+  vor: number; // points per game above a free replacement at his position
+  posRank: number; // 1 = best at his position in the league, by ppg
 };
 
 // One starter who won't or might not play this week (from /api/lineup-check).

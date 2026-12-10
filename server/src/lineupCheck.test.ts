@@ -15,6 +15,7 @@ const SUNDAY_AFTER_KICKOFF = new Date("2026-12-06T19:00:00Z");
 // Fixture builder: a healthy starting RB on KC, bye week 5, playing Sunday.
 function p(name: string, extra: Partial<RosterRow> = {}): RosterRow {
   return {
+    playerId: 0, // these tests don't look at ids
     name,
     position: "RB",
     nflTeam: "KC",

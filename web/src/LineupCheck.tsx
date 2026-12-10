@@ -39,8 +39,8 @@ export default function LineupCheck() {
   // including "all good".
   const staleWarning = data.stale && (
     <div className="banner banner-warn" role="alert">
-      <strong>STALE DATA</strong> Injury status as of {formatKickoff(data.lastRefreshed)}. Run <code>npm run refresh</code> in
-      server/ before setting your lineup.
+      <strong>STALE DATA</strong> Injury status as of {formatKickoff(data.lastRefreshed)}. Press REFRESH at the top (or run{" "}
+      <code>npm run refresh</code> inside server/) before setting your lineup.
     </div>
   );
 

@@ -4,7 +4,7 @@
 //
 // Tested in store.test.ts with an in-memory database.
 import type { DatabaseSync } from "node:sqlite";
-import type { League } from "./league.js";
+import type { League, LineupSlotCount } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
 
 // Everything one `npm run refresh` saves, bundled into one object so callers
@@ -34,6 +34,7 @@ const SLOT_ORDER: Record<Slot, number> = { starter: 0, bench: 1, ir: 2 };
 
 // One player on your roster, with everything Steps 5 and 5.5 need.
 export type RosterRow = {
+  playerId: number; // ESPN's player id (Step 6: used to attach each player's value)
   name: string;
   position: string | null;
   nflTeam: string | null; // "ARI", or null if we don't know their NFL team
@@ -86,14 +87,19 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
   const insertProGame = db.prepare(
     "INSERT INTO pro_games (pro_team_id, week, opponent_id, is_home, kickoff) VALUES (?, ?, ?, ?, ?)",
   );
+  const insertStats = db.prepare(
+    "INSERT INTO player_stats (player_id, season_points, games_played, ros_projected, week_projected) VALUES (?, ?, ?, ?, ?)",
+  );
+  const insertLineupSlot = db.prepare("INSERT INTO lineup_slots (slot_id, count) VALUES (?, ?)");
 
   inTransaction(db, () => {
     // Full replace: wipe the old snapshot, insert the new one.
     // Order matters because of the foreign keys: delete rows that POINT AT
     // other rows first (roster_slots -> players/teams, pro_games -> pro_teams).
+    // (player_stats points at players too, so it goes before players.)
     db.exec(
-      "DELETE FROM roster_slots; DELETE FROM players; DELETE FROM teams;" +
-        " DELETE FROM pro_games; DELETE FROM pro_teams;",
+      "DELETE FROM roster_slots; DELETE FROM player_stats; DELETE FROM players; DELETE FROM teams;" +
+        " DELETE FROM pro_games; DELETE FROM pro_teams; DELETE FROM lineup_slots;",
     );
 
     // Insert in the opposite order: rows being pointed AT go in first.
@@ -107,6 +113,12 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
       insertPlayer.run(p.id, p.fullName, p.position, p.proTeamId, p.injuryStatus);
     }
     for (const s of league.rosterSlots) insertSlot.run(s.teamId, s.playerId, s.lineupSlotId);
+
+    // Step 6: stats (after players, since they point at players) and slot counts.
+    for (const st of league.stats) {
+      insertStats.run(st.playerId, st.seasonPoints, st.gamesPlayed, st.rosProjected, st.weekProjected);
+    }
+    for (const ls of league.lineupSlots) insertLineupSlot.run(ls.slotId, ls.count);
 
     db.prepare(
       "INSERT INTO refreshes (started_at, finished_at, ok, scoring_period) VALUES (?, ?, 1, ?)",
@@ -156,7 +168,8 @@ export function getMyRoster(db: DatabaseSync, teamId: number, week: number | nul
   // The game is matched on BOTH team and week (two conditions joined by AND).
   const rows = db
     .prepare(
-      `SELECT players.full_name AS name,
+      `SELECT players.id AS player_id,
+              players.full_name AS name,
               players.position,
               players.injury_status,
               pt.abbrev   AS nfl_team,
@@ -177,6 +190,7 @@ export function getMyRoster(db: DatabaseSync, teamId: number, week: number | nul
 
   // Convert database rows (snake_case, raw slot ids, 0/1) into our RosterRow type.
   const roster: RosterRow[] = rows.map((r) => ({
+    playerId: Number(r.player_id),
     name: String(r.name),
     position: typeof r.position === "string" ? r.position : null,
     nflTeam: typeof r.nfl_team === "string" ? r.nfl_team : null,
@@ -191,4 +205,64 @@ export function getMyRoster(db: DatabaseSync, teamId: number, week: number | nul
   // Group by slot. JS's sort is "stable": rows that tie keep their A-Z order
   // from the SQL. (Python's sorted() is stable too.)
   return roster.sort((a, b) => SLOT_ORDER[a.slot] - SLOT_ORDER[b.slot]);
+}
+
+// --- Valuation inputs (Step 6) --------------------------------------------
+
+// One rostered player with everything the valuation needs.
+export type ValuationPlayer = {
+  playerId: number;
+  position: string | null;
+  byeWeek: number | null;
+  seasonPoints: number | null;
+  gamesPlayed: number | null;
+  rosProjected: number | null;
+};
+
+// Everything valuation.ts needs, read from the database in one go.
+export type ValuationInputs = {
+  players: ValuationPlayer[];
+  lineupSlots: LineupSlotCount[];
+  teamCount: number; // how many fantasy teams are in the league
+};
+
+// Small helper: a database value as a number, or null.
+const num = (x: unknown): number | null => (typeof x === "number" ? x : null);
+
+// Every player on ANY fantasy roster in the league (not just yours), with
+// position, bye week, and stats. A player with no player_stats row still
+// appears, with null stats (LEFT JOIN), so nobody silently disappears.
+export function getValuationInputs(db: DatabaseSync): ValuationInputs {
+  const rows = db
+    .prepare(
+      `SELECT players.id AS player_id,
+              players.position,
+              pt.bye_week,
+              s.season_points,
+              s.games_played,
+              s.ros_projected
+         FROM roster_slots
+         JOIN players               ON players.id = roster_slots.player_id
+         LEFT JOIN pro_teams AS pt  ON pt.id = players.pro_team_id
+         LEFT JOIN player_stats AS s ON s.player_id = players.id
+        ORDER BY players.id`,
+    )
+    .all();
+
+  const slots = db.prepare("SELECT slot_id, count FROM lineup_slots ORDER BY slot_id").all();
+  // COUNT(*) counts rows. `AS n` names the result column so we can read it.
+  const teams = db.prepare("SELECT COUNT(*) AS n FROM teams").get();
+
+  return {
+    players: rows.map((r) => ({
+      playerId: Number(r.player_id),
+      position: typeof r.position === "string" ? r.position : null,
+      byeWeek: num(r.bye_week),
+      seasonPoints: num(r.season_points),
+      gamesPlayed: num(r.games_played),
+      rosProjected: num(r.ros_projected),
+    })),
+    lineupSlots: slots.map((r) => ({ slotId: Number(r.slot_id), count: Number(r.count) })),
+    teamCount: Number(teams?.n ?? 0),
+  };
 }
