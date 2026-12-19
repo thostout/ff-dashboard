@@ -10,6 +10,8 @@ function p(name: string, extra: Partial<RosterRow> = {}): RosterRow {
   // so a test passes only the fields it cares about.
   return {
     playerId: 0, // these tests don't look at ids
+    lineupSlotId: null, // or at exact slots / projections (Step 7)
+    weekProjected: null,
     name,
     position: "RB",
     nflTeam: "KC",

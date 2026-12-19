@@ -20,6 +20,9 @@ export type RosterRow = {
   kickoff: string | null; // ISO time (UTC)
   // Step 6: rest-of-season value (only sent by /api/roster). null = can't be valued.
   value?: PlayerValue | null;
+  // Step 7: ESPN's exact lineup slot and this week's projection.
+  lineupSlotId: number | null;
+  weekProjected: number | null;
 };
 
 // How much a player is worth (mirrors server/src/valuation.ts).
@@ -101,3 +104,39 @@ export type MatchupResponse = {
   league?: LeagueGame[]; // `?`: missing if talking to an older server
   standings?: Standings; // same: missing on an older server
 };
+
+// --- Step 7: waiver wire and lineup advice. Mirror server/src/store.ts
+// (FreeAgentRow), waivers.ts (WaiverMove) and lineupAdvice.ts (LineupSwap).
+
+// One player you could pick up.
+export type FreeAgent = {
+  playerId: number;
+  name: string;
+  position: string | null;
+  nflTeam: string | null;
+  byeWeek: number | null;
+  injuryStatus: string | null;
+  status: "FREEAGENT" | "WAIVERS"; // WAIVERS = claim it, clears on waiverDate
+  waiverDate: string | null; // ISO time
+  percentOwned: number | null; // % of ESPN leagues that roster him
+  value: PlayerValue | null;
+};
+
+// One side of a suggested add/drop.
+export type MoveSide = { playerId: number; name: string; position: string; ppg: number; vor: number };
+export type WaiverMove = {
+  add: MoveSide & { status: FreeAgent["status"]; waiverDate: string | null };
+  drop: MoveSide;
+  gain: number; // how many ppg your best lineup goes up
+};
+
+// /api/waivers
+export type WaiversResponse = {
+  freeAgents: FreeAgent[]; // all of them, best value first
+  suggestions: WaiverMove[];
+  lastRefreshed: string;
+};
+
+// /api/lineup-advice: "start X over Y" for this week.
+export type LineupSwap = { start: RosterRow; sit: RosterRow; slotId: number; gain: number };
+export type LineupAdviceResponse = { week: number; swaps: LineupSwap[] };

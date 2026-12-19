@@ -10,8 +10,10 @@ import ByeAlerts from "./ByeAlerts";
 import LineupCheck from "./LineupCheck";
 import StandingsStrip from "./StandingsStrip";
 import RefreshButton from "./RefreshButton";
+import Waivers from "./Waivers";
 import { useApi } from "./useApi";
 import { useTheme, type Theme } from "./theme";
+import { useAdvice } from "./advice";
 import type { Health, MatchupResponse } from "./types";
 
 const ONE_MINUTE = 60_000; // in milliseconds
@@ -28,7 +30,7 @@ function ServerStatus() {
 function ThemeSwitch({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
   const options: Theme[] = ["light", "dark"];
   return (
-    <span className="theme-switch">
+    <span className="text-switch">
       {options.map((t) => (
         <button
           key={t}
@@ -45,8 +47,33 @@ function ThemeSwitch({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) =
   );
 }
 
+// ADVICE ON / OFF (Step 7): same flat look as LIGHT / DARK. One button that
+// says what it IS, with ON/OFF underlined like the active theme.
+function AdviceSwitch({ advice, setAdvice }: { advice: boolean; setAdvice: (on: boolean) => void }) {
+  return (
+    <span className="text-switch">
+      <span>ADVICE</span>
+      {[true, false].map((on) => (
+        <button
+          key={String(on)}
+          type="button"
+          className={on === advice ? "active" : undefined}
+          aria-pressed={on === advice}
+          onClick={() => setAdvice(on)}
+          title={on ? "Show suggested moves" : "Hide suggestions: just warnings and data"}
+        >
+          {on ? "ON" : "OFF"}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 function App() {
   const [theme, setTheme] = useTheme();
+  // Lives HERE (the top) because two cards need it: the lineup check and
+  // the waiver wire. Passed down as a prop, like `matchup` below.
+  const [advice, setAdvice] = useAdvice();
   // Fetched ONCE here and shared by three parts of the page (standings,
   // your game, everyone else's), refreshing every minute because scores are live.
   const matchup = useApi<MatchupResponse>("/api/matchup", ONE_MINUTE);
@@ -60,6 +87,7 @@ function App() {
           {week !== undefined && <span>WK {String(week).padStart(2, "0")}</span>}
           <ServerStatus />
           <RefreshButton />
+          <AdviceSwitch advice={advice} setAdvice={setAdvice} />
           <ThemeSwitch theme={theme} setTheme={setTheme} />
         </nav>
       </header>
@@ -67,10 +95,11 @@ function App() {
       <StandingsStrip state={matchup} />
       {/* Most actionable first: what to fix in your lineup this week. */}
       <main className="grid">
-        <LineupCheck />
+        <LineupCheck advice={advice} />
         <Matchup state={matchup} />
         <LeagueScores state={matchup} />
         <ByeAlerts />
+        <Waivers advice={advice} />
         <Roster />
       </main>
     </>

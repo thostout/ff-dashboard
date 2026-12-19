@@ -8,10 +8,11 @@
 //   fetchAllRosters() -> extractLeague()   \
 //   fetchProTeams()   -> extractProTeams() -> saveLeague()
 //                     \-> extractProGames()  /
+//   fetchFreeAgents() -> extractFreeAgents() (Step 7; optional, see below)
 //      (espn.ts)          (parsers)            (store.ts)
 import type { DatabaseSync } from "node:sqlite";
-import { fetchAllRosters, fetchProTeams } from "./espn.js";
-import { extractLeague } from "./league.js";
+import { fetchAllRosters, fetchFreeAgents, fetchProTeams } from "./espn.js";
+import { extractFreeAgents, extractLeague, type FreeAgentList } from "./league.js";
 import { extractProTeams, extractProGames } from "./proTeams.js";
 import { saveLeague, recordRefreshFailure } from "./store.js";
 
@@ -22,6 +23,7 @@ export type RefreshSummary = {
   stats: number;
   proTeams: number;
   proGames: number;
+  freeAgents: number | null; // null = the free-agent request failed (rest still saved)
   week: number | null;
   seconds: number;
 };
@@ -33,15 +35,32 @@ export type RefreshSummary = {
 export async function refreshFromEspn(db: DatabaseSync): Promise<RefreshSummary> {
   const startedAt = new Date();
   try {
-    // Promise.all starts both downloads at once and waits for both.
-    // Python analogy: await asyncio.gather(fetch_rosters(), fetch_pro_teams())
-    const [rosterData, scheduleData] = await Promise.all([fetchAllRosters(), fetchProTeams()]);
+    // All three downloads start at once. The free-agent one gets its own
+    // .catch() that turns a failure into `null` instead of an error, so a
+    // broken free-agent list can't block your roster and injury updates.
+    // Python analogy: asyncio.gather(..., return_exceptions=True) for that one.
+    const [rosterData, scheduleData, faData] = await Promise.all([
+      fetchAllRosters(),
+      fetchProTeams(),
+      fetchFreeAgents().catch((err: unknown) => {
+        console.error("Free agents unavailable:", err instanceof Error ? err.message : err);
+        return null;
+      }),
+    ]);
 
     // The parsers throw on malformed data, BEFORE touching the database.
     const league = extractLeague(rosterData);
     const proTeams = extractProTeams(scheduleData);
     const proGames = extractProGames(scheduleData);
-    saveLeague(db, { league, proTeams, proGames }, startedAt);
+    let freeAgents: FreeAgentList | undefined;
+    if (faData !== null) {
+      try {
+        freeAgents = extractFreeAgents(faData, league.season, league.scoringPeriod);
+      } catch (err) {
+        console.error("Free agents unreadable:", err instanceof Error ? err.message : err);
+      }
+    }
+    saveLeague(db, { league, proTeams, proGames, freeAgents }, startedAt);
 
     return {
       teams: league.teams.length,
@@ -49,6 +68,7 @@ export async function refreshFromEspn(db: DatabaseSync): Promise<RefreshSummary>
       stats: league.stats.length,
       proTeams: proTeams.length,
       proGames: proGames.length,
+      freeAgents: freeAgents ? freeAgents.freeAgents.length : null,
       week: league.scoringPeriod,
       seconds: (Date.now() - startedAt.getTime()) / 1000,
     };

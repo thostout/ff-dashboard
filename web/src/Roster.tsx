@@ -8,7 +8,7 @@
 import type { RosterResponse, RosterRow, Slot } from "./types";
 import { useApi } from "./useApi";
 import { Badge, Card } from "./Card";
-import { formatKickoff, formatOpponent, labelTone, statusBadge } from "./format";
+import { formatKickoff, formatOpponent, formatVor, labelTone, statusBadge } from "./format";
 
 const TITLE = "My roster";
 
@@ -28,14 +28,6 @@ function formatRefreshed(iso: string): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-// "+4.2" / "-3.9" / "0.0": always one decimal, with a sign so above/below
-// replacement is obvious at a glance. (-0.0 would look odd, so it's 0.0.)
-function formatVor(vor: number): string {
-  const r = Math.round(vor * 10) / 10;
-  if (r === 0) return "0.0";
-  return (r > 0 ? "+" : "") + r.toFixed(1); // toFixed(1) = Python's f"{r:.1f}"
 }
 
 // One table row. Pulled out into its own component so the main function

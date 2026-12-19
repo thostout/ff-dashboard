@@ -1,6 +1,6 @@
 // valuation.ts — how much is each player worth? (Step 6)
 // Pure functions: numbers in, numbers out, no database or network. Steps 7
-// (waivers) and 8 (trades) will reuse this. Tested in valuation.test.ts.
+// (waivers) and 8 (trades) reuse this. Tested in valuation.test.ts.
 //
 // The idea is "value over replacement" (VOR). Raw points mislead: 15 points
 // a game from a TE is rarer than 15 from a WR, because good TEs are scarce.
@@ -21,7 +21,7 @@ export const ACTUAL_WEIGHT = 0.5;
 // Which positions can fill each ESPN lineup slot. A slot with several
 // positions is a FLEX-type slot. Bench (20) and IR (21) aren't starting
 // slots, so they're not here and get ignored.
-const SLOT_POSITIONS: Record<number, string[]> = {
+export const SLOT_POSITIONS: Record<number, string[]> = {
   0: ["QB"],
   2: ["RB"],
   4: ["WR"],
@@ -68,23 +68,21 @@ export function expectedPpg(
 // --- 2. Replacement levels --------------------------------------------------
 
 // A player with his expected ppg attached, used while filling lineups.
-type Rated = { playerId: number; position: string; ppg: number };
+export type Rated = { playerId: number; position: string; ppg: number };
 
-// Pretend every team sets its best lineup from the player pool:
-//   a) fill each single-position slot (QB, RB, ...) with the best players
-//      at that position: 12 teams x 2 RB slots = the top 24 RBs, and so on.
-//   b) THEN fill the FLEX-type slots with the best players left over from
-//      any eligible position. This is how FLEX "decides" whether the 25th RB
-//      or the 25th WR is the better starter: whoever scores more gets it.
-// Everyone picked is a "starter". The replacement level at a position is
-// the ppg of the BEST player there who did NOT get picked: someone nobody
-// needs, so he's basically free. If every player at a position got picked
-// (pool too small), the replacement level is 0.
-export function replacementLevels(
+// Who starts? Fills `teamCount` teams' lineups from `players`, best first:
+//   a) each single-position slot (QB, RB, ...) with the best at that
+//      position: 12 teams x 2 RB slots = the top 24 RBs, and so on.
+//   b) THEN each FLEX-type slot with the best player left from any eligible
+//      position. This is how FLEX "decides" whether the 25th RB or the 25th
+//      WR is the better starter: whoever scores more gets it.
+// Returns the ids of everyone picked. Shared by replacementLevels (all 12
+// teams) and waivers.ts (Step 7: just YOUR team, teamCount = 1).
+export function pickStarters(
   players: Rated[],
   lineupSlots: { slotId: number; count: number }[],
   teamCount: number,
-): Record<string, number> {
+): Set<number> {
   // Best first. Ties broken by id so the result never depends on input order.
   const sorted = [...players].sort((a, b) => b.ppg - a.ppg || a.playerId - b.playerId);
   const starters = new Set<number>(); // player ids already in a lineup
@@ -106,6 +104,23 @@ export function replacementLevels(
   const flex = known.filter((s) => SLOT_POSITIONS[s.slotId].length > 1);
   for (const s of single) fill(SLOT_POSITIONS[s.slotId], s.count * teamCount); // a)
   for (const s of flex) fill(SLOT_POSITIONS[s.slotId], s.count * teamCount); // b)
+  return starters;
+}
+
+// Pretend every team sets its best lineup from the player pool (pickStarters).
+// Everyone picked is a "starter". The replacement level at a position is
+// the ppg of the BEST player there who did NOT get picked: someone nobody
+// needs, so he's basically free. If every player at a position got picked
+// (pool too small), the replacement level is 0.
+export function replacementLevels(
+  players: Rated[],
+  lineupSlots: { slotId: number; count: number }[],
+  teamCount: number,
+): Record<string, number> {
+  const starters = pickStarters(players, lineupSlots, teamCount);
+  // Sorted best first, to find the best non-starter at each position below.
+  const sorted = [...players].sort((a, b) => b.ppg - a.ppg || a.playerId - b.playerId);
+  const known = lineupSlots.filter((s) => SLOT_POSITIONS[s.slotId] !== undefined);
 
   // Every position that can start somewhere gets a level (default 0).
   const levels: Record<string, number> = {};

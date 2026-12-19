@@ -6,9 +6,11 @@ import { fetchMatchup } from "./espn.js";
 import { extractMatchup, extractLeagueScoreboard } from "./matchup.js";
 import { extractStandings } from "./standings.js";
 import { openDb } from "./db.js";
-import { getLastRefresh, getMyRoster, getValuationInputs } from "./store.js";
+import { getFreeAgents, getLastRefresh, getMyRoster, getValuationInputs } from "./store.js";
 import { valuePlayers } from "./valuation.js";
 import { refreshFromEspn } from "./refreshData.js";
+import { suggestMoves } from "./waivers.js";
+import { suggestSwaps } from "./lineupAdvice.js";
 import { findByeConflicts } from "./conflicts.js";
 import { checkLineup } from "./lineupCheck.js";
 import { isStale } from "./freshness.js";
@@ -145,6 +147,66 @@ app.get("/api/lineup-check", (_req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Couldn't run the lineup check" });
+  }
+});
+
+// Route 7 (Step 7): the waiver wire.
+//   { freeAgents: [{ playerId, name, position, nflTeam, byeWeek, injuryStatus,
+//                    status, waiverDate, percentOwned, value }],   <- all, best value first
+//     suggestions: [{ add, drop, gain }], lastRefreshed }
+// freeAgents: [] = none stored (or the free-agent request failed at refresh).
+// suggestions: [] = nothing beats your roster by 1+ ppg. Both are normal answers.
+// The page decides whether to SHOW suggestions (the ADVICE switch); the
+// server always works them out, since it's cheap (~15 ms).
+// ALL free agents are sent (~250, ~50 KB): the page filters by position.
+// (Top 25 overall would be almost all kickers and defenses, hiding the best
+// available RBs and WRs.)
+app.get("/api/waivers", (_req, res) => {
+  try {
+    const loaded = loadMyRoster(res);
+    if (!loaded) return;
+    const week = requireWeek(loaded.last, res);
+    if (week === null) return;
+
+    // One valuation of everyone (rostered + free agents), used for both
+    // the list and the suggestions, so they always agree.
+    const inputs = getValuationInputs(db);
+    const { values } = valuePlayers(inputs, week);
+    const freeAgents = getFreeAgents(db);
+
+    // Best value first. Players we couldn't value sink to the bottom.
+    // `-Infinity` = "smaller than any number" (Python: float("-inf")).
+    const vorOf = (id: number) => values.get(id)?.vor ?? -Infinity;
+    const ranked = [...freeAgents].sort((a, b) => vorOf(b.playerId) - vorOf(a.playerId));
+
+    res.json({
+      freeAgents: ranked.map((f) => {
+        const v = values.get(f.playerId);
+        return { ...f, value: v ? { ppg: v.ppg, vor: v.vor, posRank: v.posRank } : null };
+      }),
+      suggestions: suggestMoves(loaded.roster, freeAgents, values, inputs.lineupSlots),
+      lastRefreshed: loaded.last.finishedAt,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Couldn't build the waiver wire" });
+  }
+});
+
+// Route 8 (Step 7): start/sit swaps for THIS week, from ESPN's weekly
+// projections. { week, swaps: [{ start, sit, slotId, gain }] }
+// swaps: [] = your lineup is already the best one (normal answer).
+app.get("/api/lineup-advice", (_req, res) => {
+  try {
+    const loaded = loadMyRoster(res);
+    if (!loaded) return;
+    const week = requireWeek(loaded.last, res);
+    if (week === null) return;
+    // Real clock at the edge, pure function inside (same as lineup-check).
+    res.json({ week, swaps: suggestSwaps(loaded.roster, new Date()) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Couldn't work out lineup advice" });
   }
 });
 

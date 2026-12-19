@@ -114,25 +114,28 @@ code {
   outline: 1px solid var(--ink);
   outline-offset: 2px;
 }
-/* LIGHT / DARK: flat text buttons, the active one underlined. */
-.theme-switch {
+/* LIGHT / DARK, ADVICE ON / OFF, and the waiver position filter: flat text
+   buttons, the active one underlined. (Was .theme-switch before Step 7;
+   renamed once more than the theme used it.) */
+.text-switch {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
-.theme-switch button {
+.text-switch button {
   all: unset; /* drop the browser's default button look entirely */
   cursor: pointer;
   color: var(--muted);
 }
-.theme-switch button:hover,
-.theme-switch button.active {
+.text-switch button:hover,
+.text-switch button.active {
   color: var(--ink);
 }
-.theme-switch button.active {
+.text-switch button.active {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.theme-switch button:focus-visible {
+.text-switch button:focus-visible {
   outline: 1px solid var(--ink); /* visible when tabbing with the keyboard */
   outline-offset: 2px;
 }
@@ -152,7 +155,8 @@ code {
     "fix     fix"
     "matchup league"
     "byes    league"
-    "roster  roster";
+    "roster  roster"
+    "waivers waivers";
   gap: 1px;
   background: var(--rule);
   border-bottom: 1px solid var(--rule);
@@ -161,7 +165,7 @@ code {
 /* --- 5. Sections ------------------------------------------------------- */
 .card {
   background: var(--bg); /* covers the grid background except the gaps */
-  padding: 18px 0 20px;
+  padding: 26px 0 30px; /* more air between sections, so each reads as its own block */
   min-width: 0; /* lets wide content (the table) scroll instead of stretching the grid */
 }
 /* Left column gets space on its right, right column on its left, so text
@@ -181,21 +185,29 @@ code {
 .card-danger h2 {
   color: var(--danger);
 }
+.card-danger .card-head {
+  border-bottom-color: var(--danger); /* the title rule turns red too */
+}
 .card-ok {
   padding-left: 0;
 }
+/* Level 1 of the hierarchy: the section title. Bigger than anything else
+   in the card, with a solid ink rule under it, so each section clearly
+   starts here. */
 .card-head {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ink);
 }
 .idx {
   font: 11px var(--mono);
   color: var(--muted);
 }
 .card-head h2 {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.12em;
@@ -222,6 +234,40 @@ code {
 }
 .all-clear {
   font-weight: 600;
+}
+/* Level 2: small headings INSIDE a card ("Suggested moves", "Lineup swaps").
+   Deliberately quieter than the card title: smaller, gray, a faint rule,
+   so you can tell "new part of this section" from "new section". */
+.subhead {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--faint);
+  padding-bottom: 5px;
+  margin: 22px 0 8px;
+}
+.card-head + .subhead {
+  margin-top: 0; /* no extra gap when it's the first thing in the card */
+}
+/* A subhead with controls on the right (the position filter). */
+.subhead-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid var(--faint);
+  margin: 22px 0 8px;
+  padding-bottom: 5px;
+  font: 11px var(--mono);
+  letter-spacing: 0.06em;
+}
+.subhead-line .subhead {
+  border: none;
+  margin: 0;
+  padding: 0;
 }
 
 /* --- 6. Rows + markers ------------------------------------------------- */
@@ -340,7 +386,7 @@ code {
 .roster-table .group-head th {
   padding-top: 18px;
   border-top: none;
-  border-bottom: 1px solid var(--ink);
+  border-bottom: 1px solid var(--faint); /* level 2: faint, like .subhead */
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -374,7 +420,8 @@ code {
       "matchup"
       "league"
       "byes"
-      "roster";
+      "roster"
+      "waivers";
   }
   .area-matchup,
   .area-byes,

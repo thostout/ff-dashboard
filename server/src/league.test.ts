@@ -1,7 +1,7 @@
 // league.test.ts — unit tests for extractLeague (in league.ts).
 // Fake data shaped like the real ESPN all-rosters response. Run with: npm test
 import { describe, it, expect } from "vitest";
-import { extractLeague } from "./league.js";
+import { extractFreeAgents, extractLeague } from "./league.js";
 
 // --- Fixture builders ---------------------------------------------------
 
@@ -178,5 +178,73 @@ describe("extractLeague", () => {
 
   it("returns no lineup slots (not an error) when settings are missing", () => {
     expect(extractLeague(league([team(1, [entry(100)])])).lineupSlots).toEqual([]);
+  });
+});
+
+// --- Free agents (Step 7) -------------------------------------------------
+// Shaped like ESPN's kona_player_info response: { players: [{ status, player, ... }] }
+function fa(id: number, status = "FREEAGENT", extra: Record<string, unknown> = {}, player: Record<string, unknown> = {}) {
+  return {
+    id,
+    status,
+    waiverProcessDate: 0,
+    onTeamId: 0,
+    ...extra,
+    player: {
+      id,
+      fullName: `FA ${id}`,
+      defaultPositionId: 4, // TE
+      proTeamId: 12,
+      injuryStatus: "ACTIVE",
+      ownership: { percentOwned: 47.8 },
+      stats: [stat(0, 0, 104.4, { appliedAverage: 8.7 }), stat(1, 0, 35.7), stat(1, 1, 7.1, { scoringPeriodId: 13 })],
+      ...player,
+    },
+  };
+}
+
+describe("extractFreeAgents", () => {
+  it("parses players, stats, and free-agent details (happy path)", () => {
+    const result = extractFreeAgents({ players: [fa(500)] }, 2026, 13);
+    expect(result.players).toEqual([
+      { id: 500, fullName: "FA 500", position: "TE", proTeamId: 12, injuryStatus: "ACTIVE" },
+    ]);
+    // Same stats parser as rostered players: 104.4 / 8.7 = 12 games.
+    expect(result.stats).toEqual([
+      { playerId: 500, seasonPoints: 104.4, gamesPlayed: 12, rosProjected: 35.7, weekProjected: 7.1 },
+    ]);
+    expect(result.freeAgents).toEqual([{ playerId: 500, status: "FREEAGENT", waiverDate: null, percentOwned: 47.8 }]);
+  });
+
+  it("turns a waiver date (milliseconds) into ISO time, only for WAIVERS", () => {
+    const ms = Date.UTC(2026, 11, 9, 8); // Dec 9, 08:00 UTC (months count from 0!)
+    const result = extractFreeAgents(
+      { players: [fa(1, "WAIVERS", { waiverProcessDate: ms }), fa(2, "FREEAGENT", { waiverProcessDate: ms })] },
+      2026,
+      13,
+    );
+    expect(result.freeAgents.map((f) => f.waiverDate)).toEqual(["2026-12-09T08:00:00.000Z", null]);
+  });
+
+  it("skips bad entries instead of failing the whole list", () => {
+    const players = [
+      fa(1),
+      null, // not an object
+      { status: "FREEAGENT" }, // no player
+      fa(2, "FREEAGENT", {}, { fullName: undefined }), // no name
+      fa(3, "ONTEAM"), // not available
+      fa(1), // duplicate
+      fa(4, "WAIVERS", {}, { ownership: undefined }), // no ownership: fine, null
+    ];
+    const result = extractFreeAgents({ players }, 2026, 13);
+    expect(result.freeAgents.map((f) => f.playerId)).toEqual([1, 4]);
+    expect(result.freeAgents[1].percentOwned).toBeNull();
+    expect(result.players).toHaveLength(2);
+  });
+
+  it("returns empty lists for an empty response, and throws with no players list", () => {
+    expect(extractFreeAgents({ players: [] }, 2026, 13)).toEqual({ players: [], stats: [], freeAgents: [] });
+    expect(() => extractFreeAgents({ error: "nope" }, 2026, 13)).toThrow("no players list");
+    expect(() => extractFreeAgents(null, 2026, 13)).toThrow("no players list");
   });
 });

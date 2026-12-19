@@ -91,6 +91,16 @@ const SCHEMA = `
     count   INTEGER NOT NULL
   );
 
+  -- Step 7: players you could pick up. Their name/position live in players
+  -- and their numbers in player_stats, like everyone else; this table only
+  -- marks WHO is available. (Rostered players are in roster_slots instead.)
+  CREATE TABLE IF NOT EXISTS free_agents (
+    player_id     INTEGER PRIMARY KEY REFERENCES players(id),
+    status        TEXT NOT NULL,   -- "FREEAGENT" (add now) or "WAIVERS" (claim, clears later)
+    waiver_date   TEXT,            -- ISO time waivers clear, NULL for free agents
+    percent_owned REAL             -- % of ESPN leagues that roster him
+  );
+
   CREATE TABLE IF NOT EXISTS refreshes (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,  -- 1, 2, 3... assigned automatically
     started_at     TEXT NOT NULL,     -- ISO time string, e.g. "2026-12-06T20:15:00.000Z"

@@ -6,8 +6,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "./db.js";
-import { saveLeague, recordRefreshFailure, getLastRefresh, getMyRoster, getValuationInputs } from "./store.js";
-import type { League, Player } from "./league.js";
+import { saveLeague, recordRefreshFailure, getLastRefresh, getMyRoster, getValuationInputs, getFreeAgents } from "./store.js";
+import type { FreeAgentList, League, Player } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
 
 // --- Fixtures -----------------------------------------------------------
@@ -22,6 +22,7 @@ const player = (id: number, fullName: string): Player => ({
 // Two teams: team 1 has Zed and Amy, team 2 has Bo. Team 3 exists but is empty.
 function sampleLeague(): League {
   return {
+    season: 2026,
     scoringPeriod: 13,
     teams: [
       { id: 1, name: "Team One", abbrev: "ONE" },
@@ -187,16 +188,19 @@ describe("store", () => {
 
     // Game fields when no week is given (or the team doesn't play).
     const NO_GAME = { opponent: null, isHome: null, kickoff: null };
+    // Step 7 fields: the exact lineup slot and this week's projection. Only
+    // Zed (100) has a weekly projection in sampleLeague's stats (12.5).
+    const slot = (lineupSlotId: number, weekProjected: number | null = null) => ({ lineupSlotId, weekProjected });
 
     it("joins each player to their NFL team, bye week, and injury; starters, bench, IR, then A-Z", () => {
       saveLeague(db, snap(mixedLeague()), START);
       // No week passed -> game fields are null. `...NO_GAME` copies them in.
       expect(getMyRoster(db, 1)).toEqual([
-        { playerId: 101, name: "Amy Receiver", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
-        { playerId: 104, name: "Una Known", position: "RB", nflTeam: null, byeWeek: null, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
-        { playerId: 100, name: "Zed Back", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME },
-        { playerId: 102, name: "Ben Bench", position: "TE", nflTeam: "ARI", byeWeek: 14, slot: "bench", injuryStatus: "ACTIVE", ...NO_GAME },
-        { playerId: 103, name: "Ivy Injured", position: "RB", nflTeam: "ARI", byeWeek: 14, slot: "ir", injuryStatus: "OUT", ...NO_GAME },
+        { playerId: 101, name: "Amy Receiver", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME, ...slot(4) },
+        { playerId: 104, name: "Una Known", position: "RB", nflTeam: null, byeWeek: null, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME, ...slot(23) },
+        { playerId: 100, name: "Zed Back", position: "RB", nflTeam: "KC", byeWeek: 5, slot: "starter", injuryStatus: "ACTIVE", ...NO_GAME, ...slot(2, 12.5) },
+        { playerId: 102, name: "Ben Bench", position: "TE", nflTeam: "ARI", byeWeek: 14, slot: "bench", injuryStatus: "ACTIVE", ...NO_GAME, ...slot(20) },
+        { playerId: 103, name: "Ivy Injured", position: "RB", nflTeam: "ARI", byeWeek: 14, slot: "ir", injuryStatus: "OUT", ...NO_GAME, ...slot(21) },
       ]);
     });
 
@@ -236,6 +240,7 @@ describe("store", () => {
   // --- getValuationInputs (Step 6) ---------------------------------------
   describe("getValuationInputs", () => {
     it("returns every rostered player in the league with stats, slots, and team count", () => {
+      // (No free agents in this snapshot, so only rostered players.)
       saveLeague(db, snap(sampleLeague()), START);
       const inputs = getValuationInputs(db);
 
@@ -263,6 +268,72 @@ describe("store", () => {
       saveLeague(db, snap(sampleLeague()), START);
       expect(count(db, "player_stats")).toBe(2);
       expect(count(db, "lineup_slots")).toBe(2);
+    });
+  });
+
+  // Step 7: free agents are stored next to the league in the same save.
+  describe("free agents", () => {
+    // Cy is a free agent; Wes is on waivers. Zed (100) is ALSO listed, as if
+    // he was picked up between the two ESPN requests: the roster must win.
+    const freeAgents = (): FreeAgentList => ({
+      players: [player(300, "Cy Freeman"), player(301, "Wes Waiver"), player(100, "Zed Back")],
+      stats: [
+        { playerId: 300, seasonPoints: 50, gamesPlayed: 5, rosProjected: 30, weekProjected: 8 },
+        { playerId: 100, seasonPoints: 1, gamesPlayed: 1, rosProjected: 1, weekProjected: 1 },
+      ],
+      freeAgents: [
+        { playerId: 300, status: "FREEAGENT", waiverDate: null, percentOwned: 40.5 },
+        { playerId: 301, status: "WAIVERS", waiverDate: "2026-12-09T08:00:00.000Z", percentOwned: 12 },
+        { playerId: 100, status: "FREEAGENT", waiverDate: null, percentOwned: 90 },
+      ],
+    });
+
+    it("saves free agents, skipping anyone who is also rostered", () => {
+      saveLeague(db, { ...snap(sampleLeague()), freeAgents: freeAgents() }, START);
+      expect(count(db, "free_agents")).toBe(2); // Cy + Wes, not Zed
+      expect(count(db, "players")).toBe(5); // 3 rostered + 2 free agents
+      // Zed's stats are his ROSTER stats (120 points), not the free-agent copy.
+      const zed = db.prepare("SELECT season_points AS pts FROM player_stats WHERE player_id = 100").get();
+      expect(zed?.pts).toBe(120);
+      // Free agents don't show up on anyone's roster.
+      expect(names(db, 1)).toEqual(["Amy Receiver", "Zed Back"]);
+    });
+
+    it("stores none when the free-agent list is missing, and clears old ones", () => {
+      saveLeague(db, { ...snap(sampleLeague()), freeAgents: freeAgents() }, START);
+      saveLeague(db, snap(sampleLeague()), START); // next refresh: free-agent request failed
+      expect(count(db, "free_agents")).toBe(0);
+      expect(count(db, "players")).toBe(3);
+    });
+
+    it("getFreeAgents: most-owned first, with NFL team and status", () => {
+      saveLeague(db, { ...snap(sampleLeague()), freeAgents: freeAgents() }, START);
+      expect(getFreeAgents(db)).toEqual([
+        {
+          playerId: 300, name: "Cy Freeman", position: "RB", nflTeam: "KC", byeWeek: 5,
+          injuryStatus: "ACTIVE", status: "FREEAGENT", waiverDate: null, percentOwned: 40.5,
+        },
+        {
+          playerId: 301, name: "Wes Waiver", position: "RB", nflTeam: "KC", byeWeek: 5,
+          injuryStatus: "ACTIVE", status: "WAIVERS", waiverDate: "2026-12-09T08:00:00.000Z", percentOwned: 12,
+        },
+      ]);
+    });
+
+    it("getFreeAgents: [] before any refresh", () => {
+      expect(getFreeAgents(db)).toEqual([]);
+    });
+
+    it("getValuationInputs includes free agents in the pool, once each", () => {
+      saveLeague(db, { ...snap(sampleLeague()), freeAgents: freeAgents() }, START);
+      // 3 rostered + Cy + Wes. Wes has no stats row: still in, with nulls.
+      expect(getValuationInputs(db).players.map((p) => [p.playerId, p.seasonPoints])).toEqual([
+        [100, 120],
+        [101, null],
+        [200, null],
+        [300, 50],
+        [301, null],
+      ]);
     });
   });
 });
