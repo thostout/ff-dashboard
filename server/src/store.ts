@@ -4,7 +4,7 @@
 //
 // Tested in store.test.ts with an in-memory database.
 import type { DatabaseSync } from "node:sqlite";
-import type { League, LineupSlotCount } from "./league.js";
+import type { FreeAgentList, League, LineupSlotCount } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
 
 // Everything one `npm run refresh` saves, bundled into one object so callers
@@ -14,6 +14,9 @@ export type Snapshot = {
   league: League;
   proTeams: ProTeam[];
   proGames: ProGame[];
+  // Step 7. Optional: if ESPN's free-agent request failed, the refresh still
+  // saves everything else and simply stores no free agents.
+  freeAgents?: FreeAgentList;
 };
 
 // Where a player sits on your fantasy roster.
@@ -45,6 +48,9 @@ export type RosterRow = {
   opponent: string | null; // "SEA"
   isHome: boolean | null;
   kickoff: string | null; // ISO time
+  // Step 7 (start/sit advice):
+  lineupSlotId: number | null; // ESPN's exact slot: 0 QB, 2 RB, 4 WR, 23 FLEX, 20 bench...
+  weekProjected: number | null; // ESPN's projected points THIS week (null = unknown)
 };
 
 // Runs `fn` inside a TRANSACTION: either ALL of its writes are saved, or
@@ -68,6 +74,7 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
   // "Destructuring": pull the three parts out into their own variables.
   // Python analogy: league, pro_teams, pro_games = s.league, s.pro_teams, s.pro_games
   const { league, proTeams, proGames } = snapshot;
+  const fa = snapshot.freeAgents ?? { players: [], stats: [], freeAgents: [] };
 
   // "Prepared statements": SQL with ? placeholders, filled in by .run(...).
   // NEVER build SQL by gluing strings together (`"... VALUES ('" + name + "')"`):
@@ -91,6 +98,9 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
     "INSERT INTO player_stats (player_id, season_points, games_played, ros_projected, week_projected) VALUES (?, ?, ?, ?, ?)",
   );
   const insertLineupSlot = db.prepare("INSERT INTO lineup_slots (slot_id, count) VALUES (?, ?)");
+  const insertFreeAgent = db.prepare(
+    "INSERT INTO free_agents (player_id, status, waiver_date, percent_owned) VALUES (?, ?, ?, ?)",
+  );
 
   inTransaction(db, () => {
     // Full replace: wipe the old snapshot, insert the new one.
@@ -98,7 +108,7 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
     // other rows first (roster_slots -> players/teams, pro_games -> pro_teams).
     // (player_stats points at players too, so it goes before players.)
     db.exec(
-      "DELETE FROM roster_slots; DELETE FROM player_stats; DELETE FROM players; DELETE FROM teams;" +
+      "DELETE FROM roster_slots; DELETE FROM free_agents; DELETE FROM player_stats; DELETE FROM players; DELETE FROM teams;" +
         " DELETE FROM pro_games; DELETE FROM pro_teams; DELETE FROM lineup_slots;",
     );
 
@@ -119,6 +129,23 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
       insertStats.run(st.playerId, st.seasonPoints, st.gamesPlayed, st.rosProjected, st.weekProjected);
     }
     for (const ls of league.lineupSlots) insertLineupSlot.run(ls.slotId, ls.count);
+
+    // Step 7: free agents. The roster and free-agent lists are two separate
+    // ESPN requests, so a player added in between could appear in BOTH.
+    // The roster wins: skip any free agent we already stored as rostered
+    // (inserting him twice would break the players PRIMARY KEY anyway).
+    const rostered = new Set(league.players.map((p) => p.id));
+    const available = fa.freeAgents.filter((f) => !rostered.has(f.playerId));
+    const keep = new Set(available.map((f) => f.playerId));
+    for (const p of fa.players) {
+      if (keep.has(p.id)) insertPlayer.run(p.id, p.fullName, p.position, p.proTeamId, p.injuryStatus);
+    }
+    for (const st of fa.stats) {
+      if (keep.has(st.playerId)) {
+        insertStats.run(st.playerId, st.seasonPoints, st.gamesPlayed, st.rosProjected, st.weekProjected);
+      }
+    }
+    for (const f of available) insertFreeAgent.run(f.playerId, f.status, f.waiverDate, f.percentOwned);
 
     db.prepare(
       "INSERT INTO refreshes (started_at, finished_at, ok, scoring_period) VALUES (?, ?, 1, ?)",
@@ -177,9 +204,11 @@ export function getMyRoster(db: DatabaseSync, teamId: number, week: number | nul
               roster_slots.lineup_slot_id,
               opp.abbrev  AS opponent,
               g.is_home,
-              g.kickoff
+              g.kickoff,
+              s.week_projected
          FROM roster_slots
          JOIN players                ON players.id = roster_slots.player_id
+         LEFT JOIN player_stats AS s ON s.player_id = players.id
          LEFT JOIN pro_teams AS pt   ON pt.id = players.pro_team_id
          LEFT JOIN pro_games AS g    ON g.pro_team_id = players.pro_team_id AND g.week = ?
          LEFT JOIN pro_teams AS opp  ON opp.id = g.opponent_id
@@ -200,6 +229,8 @@ export function getMyRoster(db: DatabaseSync, teamId: number, week: number | nul
     opponent: typeof r.opponent === "string" ? r.opponent : null,
     isHome: typeof r.is_home === "number" ? r.is_home === 1 : null,
     kickoff: typeof r.kickoff === "string" ? r.kickoff : null,
+    lineupSlotId: num(r.lineup_slot_id),
+    weekProjected: num(r.week_projected),
   }));
 
   // Group by slot. JS's sort is "stable": rows that tie keep their A-Z order
@@ -229,8 +260,10 @@ export type ValuationInputs = {
 // Small helper: a database value as a number, or null.
 const num = (x: unknown): number | null => (typeof x === "number" ? x : null);
 
-// Every player on ANY fantasy roster in the league (not just yours), with
-// position, bye week, and stats. A player with no player_stats row still
+// Every player on ANY fantasy roster in the league (not just yours) PLUS
+// every free agent (Step 7), with position, bye week, and stats. Including
+// free agents makes "replacement level" mean what it should: the best player
+// you could actually go and get. A player with no player_stats row still
 // appears, with null stats (LEFT JOIN), so nobody silently disappears.
 export function getValuationInputs(db: DatabaseSync): ValuationInputs {
   const rows = db
@@ -241,10 +274,14 @@ export function getValuationInputs(db: DatabaseSync): ValuationInputs {
               s.season_points,
               s.games_played,
               s.ros_projected
-         FROM roster_slots
-         JOIN players               ON players.id = roster_slots.player_id
+         FROM players
          LEFT JOIN pro_teams AS pt  ON pt.id = players.pro_team_id
          LEFT JOIN player_stats AS s ON s.player_id = players.id
+        -- UNION combines two lists of ids into one, dropping duplicates
+        -- (Python: set(a) | set(b)). "IN (...)" keeps only those players.
+        WHERE players.id IN (SELECT player_id FROM roster_slots
+                             UNION
+                             SELECT player_id FROM free_agents)
         ORDER BY players.id`,
     )
     .all();
@@ -265,4 +302,54 @@ export function getValuationInputs(db: DatabaseSync): ValuationInputs {
     lineupSlots: slots.map((r) => ({ slotId: Number(r.slot_id), count: Number(r.count) })),
     teamCount: Number(teams?.n ?? 0),
   };
+}
+
+// --- Free agents (Step 7) --------------------------------------------------
+
+// One player you could pick up, for the waiver wire.
+export type FreeAgentRow = {
+  playerId: number;
+  name: string;
+  position: string | null;
+  nflTeam: string | null;
+  byeWeek: number | null;
+  injuryStatus: string | null;
+  status: "FREEAGENT" | "WAIVERS";
+  waiverDate: string | null; // ISO time waivers clear (WAIVERS only)
+  percentOwned: number | null;
+};
+
+// Every stored free agent, most-owned first (ESPN's own popularity order).
+// [] before the first refresh, or if the last free-agent request failed.
+export function getFreeAgents(db: DatabaseSync): FreeAgentRow[] {
+  const rows = db
+    .prepare(
+      `SELECT players.id AS player_id,
+              players.full_name AS name,
+              players.position,
+              players.injury_status,
+              pt.abbrev AS nfl_team,
+              pt.bye_week,
+              f.status,
+              f.waiver_date,
+              f.percent_owned
+         FROM free_agents AS f
+         JOIN players              ON players.id = f.player_id
+         LEFT JOIN pro_teams AS pt ON pt.id = players.pro_team_id
+        ORDER BY f.percent_owned DESC, players.id`,
+    )
+    .all();
+  return rows.map((r) => ({
+    playerId: Number(r.player_id),
+    name: String(r.name),
+    position: typeof r.position === "string" ? r.position : null,
+    nflTeam: typeof r.nfl_team === "string" ? r.nfl_team : null,
+    byeWeek: num(r.bye_week),
+    injuryStatus: typeof r.injury_status === "string" ? r.injury_status : null,
+    // Anything unexpected is treated as WAIVERS: the cautious choice
+    // ("you might not get him right away") rather than promising he's free.
+    status: r.status === "FREEAGENT" ? "FREEAGENT" : "WAIVERS",
+    waiverDate: typeof r.waiver_date === "string" ? r.waiver_date : null,
+    percentOwned: num(r.percent_owned),
+  }));
 }

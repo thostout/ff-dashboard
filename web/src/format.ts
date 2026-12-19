@@ -41,3 +41,17 @@ const WONT_PLAY = new Set(["BYE", "OUT", "IR", "SUSP", "FA"]); // Python: a set 
 export function labelTone(label: string): "danger" | "warn" {
   return WONT_PLAY.has(label) ? "danger" : "warn";
 }
+
+// "+4.2" / "-3.9" / "0.0": always one decimal, with a sign so above/below
+// replacement is obvious at a glance. (-0.0 would look odd, so it's 0.0.)
+// Shared by the roster and waiver wire (moved here from Roster.tsx in Step 7).
+export function formatVor(vor: number): string {
+  const r = Math.round(vor * 10) / 10;
+  if (r === 0) return "0.0";
+  return (r > 0 ? "+" : "") + r.toFixed(1); // toFixed(1) = Python's f"{r:.1f}"
+}
+
+// "Wed" from an ISO time: the day a waiver claim clears, in your time zone.
+export function formatWeekday(iso: string): string {
+  return new Date(iso).toLocaleDateString([], { weekday: "short" });
+}

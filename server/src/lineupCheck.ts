@@ -47,7 +47,8 @@ const MIGHT_NOT_LABELS: Record<string, string> = { QUESTIONABLE: "Q", DOUBTFUL: 
 const POSITION_ORDER = ["QB", "RB", "WR", "TE", "K", "D/ST"];
 
 // Has this player's game already kicked off? (Then they're locked in.)
-function isLocked(p: RosterRow, now: Date): boolean {
+// Exported for lineupAdvice.ts (Step 7), which follows the same rule.
+export function isLocked(p: Pick<RosterRow, "kickoff">, now: Date): boolean {
   return p.kickoff !== null && new Date(p.kickoff).getTime() <= now.getTime();
 }
 

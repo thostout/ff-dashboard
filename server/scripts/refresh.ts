@@ -17,7 +17,8 @@ try {
   const s = await refreshFromEspn(db);
   console.log(
     `Saved ${s.teams} teams, ${s.players} players (stats for ${s.stats}), ` +
-      `${s.proTeams} NFL teams, ${s.proGames} NFL games (week ${s.week ?? "?"}) to ${dbPath} in ${s.seconds.toFixed(1)}s`,
+      `${s.proTeams} NFL teams, ${s.proGames} NFL games, ` +
+      `${s.freeAgents ?? "NO (request failed)"} free agents (week ${s.week ?? "?"}) to ${dbPath} in ${s.seconds.toFixed(1)}s`,
   );
 } catch (err) {
   // refreshFromEspn already recorded the failure in the database.

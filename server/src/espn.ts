@@ -53,8 +53,9 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
 
 // YOUR private league's data. Needs your login cookies.
 // `query` is the part of the URL after the `?`, which picks the "views"
-// (which slices of data ESPN sends back).
-async function fetchEspn(query: string): Promise<unknown> {
+// (which slices of data ESPN sends back). `extraHeaders` is optional (only
+// the free-agent request needs one).
+async function fetchEspn(query: string, extraHeaders: Record<string, string> = {}): Promise<unknown> {
   // Config comes from server/.env (loaded by the --env-file flag in `npm run dev`).
   const leagueId = requireEnv("ESPN_LEAGUE_ID");
   const swid = requireEnv("ESPN_SWID");
@@ -62,6 +63,7 @@ async function fetchEspn(query: string): Promise<unknown> {
 
   // The two cookies are how ESPN knows the request is from you.
   return getJson(`${SEASON_URL}/segments/0/leagues/${leagueId}?${query}`, {
+    ...extraHeaders,
     Cookie: `SWID=${swid}; espn_s2=${s2}`,
   });
 }
@@ -89,4 +91,25 @@ export async function fetchProTeams() {
 // mSettings = league settings, including how many teams make the playoffs.
 export async function fetchMatchup() {
   return fetchEspn("view=mMatchupScore&view=mScoreboard&view=mTeam&view=mSettings");
+}
+
+// Step 7: free agents and players on waivers in YOUR league (who you could
+// pick up), with the same stats as rostered players.
+// ESPN takes the search options as JSON in an "X-Fantasy-Filter" HEADER
+// (not in the URL). Checked on real data. We ask for:
+//   - only players nobody in your league has (FREEAGENT or WAIVERS)
+//   - only positions you can start (QB 0, RB 2, WR 4, TE 6, D/ST 16, K 17, FLEX 23)
+//   - the 250 most-owned across ESPN, so obscure players don't flood the list
+export const FREE_AGENT_LIMIT = 250;
+export async function fetchFreeAgents() {
+  const filter = {
+    players: {
+      filterStatus: { value: ["FREEAGENT", "WAIVERS"] },
+      filterSlotIds: { value: [0, 2, 4, 6, 16, 17, 23] },
+      limit: FREE_AGENT_LIMIT,
+      sortPercOwned: { sortPriority: 1, sortAsc: false }, // most owned first
+    },
+  };
+  // JSON.stringify = Python's json.dumps
+  return fetchEspn("view=kona_player_info", { "X-Fantasy-Filter": JSON.stringify(filter) });
 }

@@ -32,6 +32,7 @@ export type PlayerStats = {
 // How many of each lineup slot every team has, e.g. { slotId: 2, count: 2 } = 2 RBs.
 export type LineupSlotCount = { slotId: number; count: number };
 export type League = {
+  season: number | null; // e.g. 2026 (Step 7: the free-agent parser needs it)
   scoringPeriod: number | null; // the current week
   teams: Team[]; // `Team[]` = "a list of Team" (Python: list[Team])
   players: Player[];
@@ -39,6 +40,17 @@ export type League = {
   stats: PlayerStats[]; // Step 6
   lineupSlots: LineupSlotCount[]; // Step 6; [] if settings weren't sent
 };
+
+// Step 7: one free agent (or player on waivers) in YOUR league.
+// Their name/position/stats go in the same Player and PlayerStats lists as
+// rostered players; this adds what only free agents have.
+export type FreeAgent = {
+  playerId: number;
+  status: "FREEAGENT" | "WAIVERS"; // WAIVERS = recently dropped, claimable after waiverDate
+  waiverDate: string | null; // ISO time waivers clear, or null
+  percentOwned: number | null; // % of ESPN leagues that roster him (popularity)
+};
+export type FreeAgentList = { players: Player[]; stats: PlayerStats[]; freeAgents: FreeAgent[] };
 
 // ESPN stores positions as numbers. This "lookup table" translates them.
 // Python analogy: a dict {1: "QB", 2: "RB", ...}
@@ -54,6 +66,21 @@ const POSITIONS: Record<number, string> = {
 // Returns s if it's a non-empty string, else null.
 // (ESPN sometimes sends "" for "no injury status".)
 const textOrNull = (s: unknown): string | null => (typeof s === "string" && s !== "" ? s : null);
+
+// One ESPN player object -> our Player row. Shared by rostered players and
+// free agents (Step 7), so both are read exactly the same way.
+function toPlayer(playerId: number, fullName: string, p: Record<string, unknown>): Player {
+  const positionId = numberOrNull(p.defaultPositionId);
+  return {
+    id: playerId,
+    fullName,
+    position: positionId === null ? null : (POSITIONS[positionId] ?? null),
+    proTeamId: numberOrNull(p.proTeamId),
+    // Use the PLAYER's status. (The roster entry also has an injuryStatus
+    // field, but in real data it's always "NORMAL", so it's useless.)
+    injuryStatus: textOrNull(p.injuryStatus),
+  };
+}
 
 // --- Stats (Step 6) -------------------------------------------------------
 // Each player has a `stats` list mixing several kinds of numbers. Two codes
@@ -148,16 +175,7 @@ export function extractLeague(data: unknown): League {
         throw new Error(`Team ${teamId}, roster entry ${ei}: missing player id or name`);
       }
 
-      const positionId = numberOrNull(p.defaultPositionId);
-      players.set(playerId, {
-        id: playerId,
-        fullName: p.fullName,
-        position: positionId === null ? null : (POSITIONS[positionId] ?? null),
-        proTeamId: numberOrNull(p.proTeamId),
-        // Use the PLAYER's status. (The roster entry also has an injuryStatus
-        // field, but in real data it's always "NORMAL", so it's useless.)
-        injuryStatus: textOrNull(p.injuryStatus),
-      });
+      players.set(playerId, toPlayer(playerId, p.fullName, p));
       stats.set(playerId, extractStats(playerId, p, season, week));
       rosterSlots.push({ teamId, playerId, lineupSlotId: numberOrNull(entry.lineupSlotId) });
     }
@@ -170,6 +188,7 @@ export function extractLeague(data: unknown): League {
   }
 
   return {
+    season,
     scoringPeriod: week,
     teams,
     players: [...players.values()], // Map -> plain list (Python: list(d.values()))
@@ -177,4 +196,44 @@ export function extractLeague(data: unknown): League {
     stats: [...stats.values()],
     lineupSlots: extractLineupSlots(data),
   };
+}
+
+// --- Free agents (Step 7) --------------------------------------------------
+// Parses ESPN's free-agent list (view=kona_player_info). It has no seasonId
+// of its own, so the caller passes the season and week from the roster data.
+//
+// Unlike extractLeague, a bad ENTRY is skipped, not fatal: one odd free
+// agent shouldn't cost us the other 249. Only a response with no players
+// list at all throws (that means the request itself went wrong).
+export function extractFreeAgents(data: unknown, season: number | null, week: number | null): FreeAgentList {
+  if (!isObject(data) || !Array.isArray(data.players)) {
+    throw new Error("ESPN free-agent response had no players list");
+  }
+  const result: FreeAgentList = { players: [], stats: [], freeAgents: [] };
+  const seen = new Set<number>(); // skip duplicates (a Set = Python set)
+
+  for (const entry of data.players) {
+    if (!isObject(entry)) continue; // `continue` = skip to the next one, as in Python
+    const p = entry.player;
+    const playerId = isObject(p) ? numberOrNull(p.id) : null;
+    if (!isObject(p) || playerId === null || typeof p.fullName !== "string" || seen.has(playerId)) continue;
+    // Only these two statuses are actually pick-up-able.
+    if (entry.status !== "FREEAGENT" && entry.status !== "WAIVERS") continue;
+    seen.add(playerId);
+
+    // waiverProcessDate is milliseconds since 1970 (a "Unix timestamp");
+    // turn it into the same ISO text we store everywhere else.
+    const waiverMs = numberOrNull(entry.waiverProcessDate);
+    const ownership = isObject(p.ownership) ? p.ownership : {};
+
+    result.players.push(toPlayer(playerId, p.fullName, p));
+    result.stats.push(extractStats(playerId, p, season, week));
+    result.freeAgents.push({
+      playerId,
+      status: entry.status,
+      waiverDate: entry.status === "WAIVERS" && waiverMs !== null && waiverMs > 0 ? new Date(waiverMs).toISOString() : null,
+      percentOwned: numberOrNull(ownership.percentOwned),
+    });
+  }
+  return result;
 }

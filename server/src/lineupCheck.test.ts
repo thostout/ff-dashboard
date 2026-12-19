@@ -16,6 +16,8 @@ const SUNDAY_AFTER_KICKOFF = new Date("2026-12-06T19:00:00Z");
 function p(name: string, extra: Partial<RosterRow> = {}): RosterRow {
   return {
     playerId: 0, // these tests don't look at ids
+    lineupSlotId: null, // or at exact slots / projections (Step 7)
+    weekProjected: null,
     name,
     position: "RB",
     nflTeam: "KC",
