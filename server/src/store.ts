@@ -444,12 +444,13 @@ export function getNewsUpdatedAt(db: DatabaseSync): string | null {
 
 // Step 9: every stored news item about a player on `teamId`'s roster, with
 // the player's name and position, newest first.
-export type RosterNewsRow = NewsItem & { name: string; position: string | null };
+// injuryStatus (Step 10): lets the page pick out "key news" about injured players.
+export type RosterNewsRow = NewsItem & { name: string; position: string | null; injuryStatus: string | null };
 export function getRosterNews(db: DatabaseSync, teamId: number): RosterNewsRow[] {
   const rows = db
     .prepare(
       `SELECT n.id, n.player_id, n.kind, n.headline, n.published, n.url,
-              players.full_name AS name, players.position
+              players.full_name AS name, players.position, players.injury_status
          FROM player_news AS n
          JOIN roster_slots ON roster_slots.player_id = n.player_id AND roster_slots.team_id = ?
          JOIN players      ON players.id = n.player_id
@@ -467,6 +468,7 @@ export function getRosterNews(db: DatabaseSync, teamId: number): RosterNewsRow[]
     url: String(r.url),
     name: String(r.name),
     position: typeof r.position === "string" ? r.position : null,
+    injuryStatus: typeof r.injury_status === "string" ? r.injury_status : null,
   }));
 }
 

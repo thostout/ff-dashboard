@@ -177,5 +177,6 @@ export type NewsItem = {
 export type NewsResponse = {
   available: boolean; // false = the last refresh couldn't reach the news feed
   updatedAt: string | null;
-  players: { playerId: number; name: string; position: string | null; items: NewsItem[] }[];
+  // injuryStatus (Step 10): for the THIS WEEK tab's "key news".
+  players: { playerId: number; name: string; position: string | null; injuryStatus: string | null; items: NewsItem[] }[];
 };

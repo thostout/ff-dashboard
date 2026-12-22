@@ -226,7 +226,7 @@ app.get("/api/lineup-advice", (_req, res) => {
 });
 
 // Route 10 (Step 9): recent news about YOUR players (free ESPN feed).
-//   { available, updatedAt, players: [{ playerId, name, position, items: [{ id, kind, headline, published, url }] }] }
+//   { available, updatedAt, players: [{ playerId, name, position, injuryStatus, items: [{ id, kind, headline, published, url }] }] }
 // Last 7 days, at most 3 items per player; players with the newest news first.
 // players: [] = nothing new (normal). available: false = the last refresh
 // couldn't reach the news feed.
@@ -243,9 +243,16 @@ app.get("/api/news", (_req, res) => {
     // Group by player, keeping the newest-first order. A Map remembers
     // insertion order (like a Python 3.7+ dict), so the player whose news is
     // newest comes first.
-    const players = new Map<number, { playerId: number; name: string; position: string | null; items: object[] }>();
+    type NewsPlayer = { playerId: number; name: string; position: string | null; injuryStatus: string | null; items: object[] };
+    const players = new Map<number, NewsPlayer>();
     for (const r of recent) {
-      const p = players.get(r.playerId) ?? { playerId: r.playerId, name: r.name, position: r.position, items: [] };
+      const p = players.get(r.playerId) ?? {
+        playerId: r.playerId,
+        name: r.name,
+        position: r.position,
+        injuryStatus: r.injuryStatus,
+        items: [],
+      };
       p.items.push({ id: r.id, kind: r.kind, headline: r.headline, published: r.published, url: r.url });
       players.set(r.playerId, p);
     }

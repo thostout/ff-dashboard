@@ -6,8 +6,10 @@
 //   - (Step 7, only with ADVICE on) "Lineup swaps": start X over Y, from
 //     ESPN's projections for this week (/api/lineup-advice)
 // The server decides what's a problem (lineupCheck.ts); this only displays it.
+// Step 10: App.tsx fetches /api/lineup-check and passes it in (`state`),
+// because the THIS WEEK tab also needs it, to show the must-fix count.
 import type { LineupAdviceResponse, LineupCheck as LineupCheckData, LineupSwap } from "./types";
-import { useApi } from "./useApi";
+import { useApi, type ApiState } from "./useApi";
 import { Badge, Card } from "./Card";
 import { formatKickoff, labelTone, statusBadge } from "./format";
 
@@ -40,8 +42,8 @@ function SwapRow({ s }: { s: LineupSwap }) {
 }
 
 // `advice` comes from the header's ADVICE switch (App.tsx).
-export default function LineupCheck({ advice }: { advice: boolean }) {
-  const { data, error } = useApi<LineupCheckData>("/api/lineup-check");
+export default function LineupCheck({ advice, state }: { advice: boolean; state: ApiState<LineupCheckData> }) {
+  const { data, error } = state;
   // Fetched alongside the check. If it fails, the swaps section just
   // doesn't appear: the check itself is the important part.
   const adviceData = useApi<LineupAdviceResponse>("/api/lineup-advice").data;
@@ -51,14 +53,14 @@ export default function LineupCheck({ advice }: { advice: boolean }) {
   // jump around while data arrives.
   if (error && !data) {
     return (
-      <Card index={1} title={TITLE} area="fix">
+      <Card title={TITLE} area="fix">
         <p className="muted">Couldn't run the lineup check: {error}</p>
       </Card>
     );
   }
   if (!data) {
     return (
-      <Card index={1} title={TITLE} area="fix">
+      <Card title={TITLE} area="fix">
         <p className="muted">Checking your lineup...</p>
       </Card>
     );
@@ -78,7 +80,7 @@ export default function LineupCheck({ advice }: { advice: boolean }) {
   );
 
   return (
-    <Card index={1} title={TITLE} note={note} tone={issues === 0 ? "ok" : "danger"} area="fix">
+    <Card title={TITLE} note={note} tone={issues === 0 ? "ok" : "danger"} area="fix">
       {staleWarning}
       {/* Empty state: nothing to fix. */}
       {issues === 0 && <p className="all-clear">All starters active. Nothing to change.</p>}

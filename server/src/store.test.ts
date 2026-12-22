@@ -469,6 +469,7 @@ describe("store", () => {
         [1, "Zed Back"],
       ]);
       expect(getNewsUpdatedAt(db)).not.toBeNull();
+      expect(getRosterNews(db, 1)[0].injuryStatus).toBe("ACTIVE"); // Step 10: for "key news"
     });
 
     it("feed unreachable: clears old news and the timestamp; next refresh works (delete order)", () => {

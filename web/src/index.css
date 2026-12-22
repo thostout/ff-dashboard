@@ -1,10 +1,14 @@
 /* index.css — every style on the page.
-   Look: stark and editorial. No rounded boxes, shadows, or gradients; the
-   page is one grid whose sections are separated by 1px lines. Uppercase
-   micro-labels, monospace for every number so columns line up.
-   Sections: 1. colors (light + dark)  2. type + page  3. header bar
-             4. grid  5. sections  6. rows + markers  7. matchup
-             8. roster table  9. phones
+   Look: editorial (uppercase micro-labels, monospace for every number so
+   columns line up, paper-and-ink colors, red ONLY for must-fix), softened
+   in Step 10: each section sits on its own slightly lighter surface with
+   small rounded corners (8px) and real space between sections, instead of
+   a wall of 1px lines. Soft fills are used sparingly: the active tab, the
+   must-fix count, and status markers. Still no shadows, gradients, glows,
+   pill shapes, or boxes inside boxes.
+   Sections: 1. colors (light + dark)  2. type + page  3. header bar + tabs
+             4. grids (one per tab)  5. sections  6. rows + markers
+             7. matchup  8. roster table  9. phones  10. standings
    Colors live in "CSS variables" (--name). Light and dark mode are just two
    sets of values for the same names. Python analogy: two config dicts with
    the same keys, and the page reads whichever one is active. */
@@ -12,22 +16,31 @@
 /* --- 1. Colors --------------------------------------------------------- */
 /* Light (the default). theme.ts sets data-theme on <html>. */
 :root {
-  --bg: #f6f5f1; /* off-white paper */
-  --ink: #111111; /* text and lines */
+  --bg: #edebe5; /* the page: a slightly darker paper... */
+  --surface: #f8f7f3; /* ...so each section's lighter "sheet" stands out */
+  --ink: #111111; /* text */
   --muted: #6e6c66; /* secondary text */
-  --rule: #111111; /* the 1px dividers */
-  --faint: #dcdad3; /* light lines inside a section */
-  --hover: #ebe9e2; /* row highlight */
+  --rule: #111111; /* strong lines (the playoff cutoff) */
+  --faint: #e1ded6; /* light lines inside a section */
+  --hover: #f0eee8; /* row highlight */
+  --fill: #e4e1d8; /* soft fill: active tab, markers, your standings slot */
   --danger: #c8102e; /* the one accent: red = must fix */
+  /* The same red, faded to a tint, behind red markers. color-mix blends two
+     colors; "14% red, the rest transparent" = a light wash of red. */
+  --danger-fill: color-mix(in srgb, var(--danger) 14%, transparent);
+  --radius: 8px; /* section corners */
+  --radius-small: 4px; /* markers, tabs */
   color-scheme: light; /* scrollbars, form controls match */
 }
 :root[data-theme="dark"] {
-  --bg: #0e0e0e;
+  --bg: #0b0b0b;
+  --surface: #161615;
   --ink: #ededea;
   --muted: #8c8a84;
-  --rule: #3a3a38;
-  --faint: #232322;
-  --hover: #1b1b1a;
+  --rule: #8c8a84;
+  --faint: #2a2a28;
+  --hover: #1e1e1d;
+  --fill: #2a2a28;
   --danger: #ff4d5e;
   color-scheme: dark;
 }
@@ -56,6 +69,11 @@ h2,
 p {
   margin: 0;
 }
+/* The `hidden` attribute (inactive tabs) must win over `display: grid`
+   below; without this, hidden panels would still show. */
+[hidden] {
+  display: none !important;
+}
 /* Monospace with equal-width digits: numbers stack in neat columns. */
 .mono,
 code {
@@ -82,8 +100,7 @@ code {
   align-items: baseline;
   flex-wrap: wrap; /* on a phone, the info drops under the title */
   gap: 8px 24px;
-  padding: 20px 0 10px;
-  border-bottom: 1px solid var(--rule);
+  padding: 20px 0 12px;
 }
 .topbar h1 {
   font-size: 22px;
@@ -93,7 +110,9 @@ code {
 }
 .topbar-meta {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap; /* on a phone, items wrap as whole units... */
+  gap: 6px 18px;
+  white-space: nowrap; /* ...never "WK" on one line and "16" on the next */
   font: 11px var(--mono);
   letter-spacing: 0.06em;
 }
@@ -140,49 +159,112 @@ code {
   outline-offset: 2px;
 }
 
-/* --- 4. Grid ----------------------------------------------------------- */
-/* `grid-template-areas` is a little text map of the page: each quoted
-   string is one row, each word one column. A section picks its spot with
+/* The three tabs (Step 10): flat uppercase text; the active one sits on a
+   soft fill with small corners. */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--faint);
+  padding-bottom: 8px;
+  overflow-x: auto; /* a very narrow phone scrolls instead of wrapping */
+}
+.tab {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: var(--radius-small);
+  font: 700 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.tab:hover {
+  color: var(--ink);
+}
+.tab.active {
+  color: var(--ink);
+  background: var(--fill);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+/* The must-fix count on THIS WEEK. Red tint when a starter won't play. */
+.tab-count {
+  font-weight: 700;
+  padding: 0 6px;
+  border-radius: var(--radius-small);
+  background: var(--fill);
+  color: var(--ink);
+}
+.tab.active .tab-count {
+  background: var(--surface);
+}
+.tab-count.urgent,
+.tab.active .tab-count.urgent {
+  background: var(--danger-fill);
+  color: var(--danger);
+}
+
+/* --- 4. Grids (one per tab) --------------------------------------------- */
+/* `grid-template-areas` is a little text map of a tab: each quoted string
+   is one row, each word one column. A section picks its spot with
    `gridArea` (see Card.tsx). A word repeated across a row = it spans both
-   columns; repeated down = it spans two rows.
-   The 1px lines trick: the grid's own background is the line color and
-   there's a 1px gap between sections, so the background peeks through as
-   hairlines. */
+   columns. Real gaps between sections (Step 10) instead of 1px lines. */
 .grid {
   display: grid;
   grid-template-columns: 1fr 1fr; /* two equal columns ("fr" = fraction) */
+  gap: 14px;
+  align-items: start; /* a short card doesn't stretch to match its neighbor */
+  counter-reset: card; /* each tab numbers its sections from 01 */
+}
+.grid-week {
   grid-template-areas:
     "fix     fix"
-    "matchup league"
-    "byes    league"
-    "roster  roster"
+    "matchup keynews"
+    "league  league";
+}
+.grid-team {
+  grid-template-areas:
+    "byes   byes"
+    "roster roster"
+    "news   news";
+}
+.grid-moves {
+  grid-template-areas:
     "waivers waivers"
-    "trades  trades"
-    "news    news";
-  gap: 1px;
-  background: var(--rule);
-  border-bottom: 1px solid var(--rule);
+    "trades  trades";
 }
 
 /* --- 5. Sections ------------------------------------------------------- */
+/* Each section: its own lighter surface with small corners, no border. */
 .card {
-  background: var(--bg); /* covers the grid background except the gaps */
-  padding: 26px 0 30px; /* more air between sections, so each reads as its own block */
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 20px 22px 22px;
   min-width: 0; /* lets wide content (the table) scroll instead of stretching the grid */
+  counter-increment: card; /* this card's number (see .idx::before) */
 }
-/* Left column gets space on its right, right column on its left, so text
-   never touches the vertical line. */
-.area-matchup,
-.area-byes {
-  padding-right: 20px;
+/* An empty section on one line (Card's `compact`): just the title row. */
+.card-compact {
+  padding-top: 13px;
+  padding-bottom: 13px;
 }
-.area-league {
-  padding-left: 20px;
+.card-compact .card-head {
+  margin: 0;
+  padding: 0;
+  border: none;
 }
-/* Something to fix: title turns red and a red rule runs down the left. */
+/* Something to fix: title turns red and a red edge runs down the left.
+   (An "inset" shadow with no blur is just a solid 3px stripe inside the
+   card, which follows the rounded corners.) */
 .card-danger {
   box-shadow: inset 3px 0 0 var(--danger);
-  padding-left: 16px;
 }
 .card-danger h2 {
   color: var(--danger);
@@ -190,23 +272,26 @@ code {
 .card-danger .card-head {
   border-bottom-color: var(--danger); /* the title rule turns red too */
 }
-.card-ok {
-  padding-left: 0;
-}
 /* Level 1 of the hierarchy: the section title. Bigger than anything else
-   in the card, with a solid ink rule under it, so each section clearly
-   starts here. */
+   in the card, with a faint rule under it (the surface already says "new
+   section", so the line can be quiet). */
 .card-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  flex-wrap: wrap; /* a long note drops under the title on a phone */
+  gap: 4px 10px;
   margin-bottom: 16px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--ink);
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--faint);
 }
 .idx {
   font: 11px var(--mono);
   color: var(--muted);
+}
+/* The section number: CSS counts the cards in each tab (counter-reset on
+   .grid, counter-increment on .card) and writes 01, 02... here. */
+.idx::before {
+  content: counter(card, decimal-leading-zero);
 }
 .card-head h2 {
   font-size: 14px;
@@ -223,10 +308,11 @@ code {
 .card-foot {
   margin-top: 14px;
 }
-/* The stale-data warning: a plain bordered strip, not a colored bubble. */
+/* The stale-data warning: a soft-filled strip with small corners. */
 .banner {
-  border: 1px solid var(--ink);
-  padding: 8px 10px;
+  background: var(--fill);
+  border-radius: var(--radius-small);
+  padding: 9px 12px;
   margin-bottom: 14px;
 }
 .banner strong {
@@ -303,28 +389,78 @@ code {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap; /* a long name pushes the numbers to the next line */
+  gap: 2px 8px;
+}
+/* Step 10: the League card's other games, side by side on a wide screen
+   (auto-fill = as many 240px+ columns as fit, Python-ish: width // 240). */
+.games {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  column-gap: 28px;
+}
+.games .row,
+.games .row:first-child {
+  border-top: none; /* in a grid, spacing alone separates the games */
+  padding: 4px 0 12px;
 }
 .leading {
   font-weight: 700;
 }
 
-/* [BYE] [OUT] [Q] ... plain monospace text, no pill. */
+/* BYE, OUT, Q ...: small monospace markers on a soft fill with small
+   corners (a rounded rectangle, not a pill). Red tint only for "won't play". */
 .badge {
-  font: 700 11px var(--mono);
+  display: inline-block;
+  font: 700 10.5px/1.6 var(--mono);
   letter-spacing: 0.04em;
   white-space: nowrap;
+  padding: 0 5px;
+  border-radius: var(--radius-small);
 }
 .badge-danger {
   color: var(--danger);
+  background: var(--danger-fill);
 }
 .badge-warn,
 .badge-ok {
   color: var(--ink);
+  background: var(--fill);
 }
 .badge-muted {
   color: var(--muted);
   font-weight: 400;
+  padding: 0; /* just gray text: info, not a marker */
+}
+
+/* Step 10: a fold-out (<details>), e.g. "Standings and scores". The
+   summary line is the button; the triangle is drawn by us for a cleaner look. */
+.fold > summary {
+  cursor: pointer;
+  list-style: none; /* hide the browser's own triangle... */
+  font: 11px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.fold > summary::-webkit-details-marker {
+  display: none; /* ...in Safari too */
+}
+.fold > summary::before {
+  content: "▸ ";
+}
+.fold[open] > summary::before {
+  content: "▾ ";
+}
+.fold > summary:hover {
+  color: var(--ink);
+}
+.fold > summary:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+.fold[open] > summary {
+  margin-bottom: 12px;
 }
 
 /* Step 9: links (the page's first). Ink text with a faint underline that
@@ -405,6 +541,8 @@ a:hover {
 .roster-table .num {
   text-align: right;
   padding-right: 0;
+  padding-left: 12px; /* two number columns side by side never touch */
+  white-space: nowrap;
 }
 /* Pos column: only as wide as its text, so the space goes to Player. */
 .roster-table td:first-child,
@@ -452,31 +590,30 @@ a:hover {
   }
   .grid {
     grid-template-columns: 1fr;
-    grid-template-areas:
-      "fix"
-      "matchup"
-      "league"
-      "byes"
-      "roster"
-      "waivers"
-      "trades"
-      "news";
+    gap: 10px;
   }
-  .area-matchup,
-  .area-byes,
-  .area-league {
-    padding-left: 0;
-    padding-right: 0;
+  .grid-week {
+    grid-template-areas: "fix" "matchup" "keynews" "league";
   }
-  .card-danger {
-    padding-left: 12px;
+  .grid-team {
+    grid-template-areas: "byes" "roster" "news";
+  }
+  .grid-moves {
+    grid-template-areas: "waivers" "trades";
+  }
+  .card {
+    padding: 16px 14px 18px;
+  }
+  .card-compact {
+    padding-top: 12px;
+    padding-bottom: 12px;
   }
   .hide-narrow {
     display: none;
   }
 }
 
-/* --- 10. Standings strip (under the header) ---------------------------- */
+/* --- 10. Standings strip (inside the League card) ---------------------- */
 /* One row of equal slots divided by 1px vertical lines. On a narrow screen
    it scrolls sideways (overflow-x) instead of squeezing the names. */
 .standings {
@@ -485,7 +622,6 @@ a:hover {
   margin: 0;
   padding: 0;
   overflow-x: auto; /* still scrolls: trackpad swipe, touch, drag, arrow keys */
-  border-bottom: 1px solid var(--rule);
   /* Hide the scrollbar, which covered the bottom of the slots.
      Firefox + new Chrome/Safari use the first line; older Chrome/Safari
      need the ::-webkit-scrollbar rule below. */
@@ -529,11 +665,10 @@ a:hover {
 .standing.cutoff + .standing {
   border-left: none; /* don't double the line */
 }
-/* Your team: filled background, solid top and bottom border. */
+/* Your team: a soft fill with small corners. */
 .standing.me {
-  background: var(--hover);
-  border-top-color: var(--ink);
-  border-bottom-color: var(--ink);
+  background: var(--fill);
+  border-radius: var(--radius-small);
   padding-left: 10px;
 }
 .standing.me .standing-name {

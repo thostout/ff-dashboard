@@ -1,7 +1,8 @@
-// StandingsStrip.tsx — the league table as one horizontal strip under the
-// header (Step 5.75): rank, team, record, total points for every team.
+// StandingsStrip.tsx — the league table as one horizontal strip (Step 5.75):
+// rank, team, record, total points for every team. Since Step 10 it sits
+// inside the collapsed League card on THIS WEEK, not under the header.
 //   - a heavier vertical line after the last playoff spot (the "cutoff")
-//   - [IN] on teams currently holding a playoff spot
+//   - IN on teams currently holding a playoff spot
 //   - your team highlighted (filled background + solid top/bottom border)
 // On a narrow screen the strip scrolls sideways: trackpad swipe, touch, or
 // click-and-drag with the mouse (useDragScroll.ts). The scrollbar itself is
@@ -58,7 +59,7 @@ function StripList({ standings }: { standings: Standings }) {
             <div className="standing-top mono">
               {/* "01", "02" ... */}
               <span>{String(t.rank).padStart(2, "0")}</span>
-              {t.inPlayoffs && <span className="standing-in">[IN]</span>}
+              {t.inPlayoffs && <span className="standing-in">IN</span>}
             </div>
             {/* title = full name on hover, since long names get cut off with "..." */}
             <div className="standing-name" title={t.name}>
