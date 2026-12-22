@@ -4,7 +4,7 @@ A tool for managing an ESPN fantasy football team: live scoreboard, roster
 conflict checks, waiver/trade suggestions, and a news layer — built to
 practice the full lifecycle of a real web app, not just the happy path.
 
-**Status:** In progress — Step 7.5 complete (crowd signal: who people on Sleeper are adding and dropping today, next to every player). Next: Step 8 (trade finder).
+**Status:** In progress — Step 8 complete (trade finder: win-win trade ideas with every other team). Next: Step 9 (news layer via Claude API).
 
 ## Stack
 
@@ -39,7 +39,7 @@ Built to deliberately practice, in order:
 - [x] **6** — Player valuation function (value over replacement, shown on the roster)
 - [x] **7** — Waiver wire (best free agents, suggested add/drops), start/sit swaps, ADVICE on/off switch
 - [x] **7.5** — Crowd signal: Sleeper's public trending adds/drops as a second opinion
-- [ ] **8** — Trade finder
+- [x] **8** — Trade finder (win-win 1-for-1, 1-for-2, 2-for-1 ideas; trade deadline shown)
 - [ ] **9** — News layer via Claude API
 - [ ] **10** — Deploy
 
@@ -57,6 +57,7 @@ The dashboard only **suggests**. It never makes moves on ESPN; you decide. The *
 
 - **Add/drop:** for each possible "add free agent X, drop my player Y", rebuild your best possible lineup and compare its expected points per game before vs after. Suggest it only if the lineup gains at least **1.0 point per game**. Leaving a starting slot empty counts as 0 points, so it never tells you to drop your only kicker for a running back. Best move first, each player used once, at most 5. IR players are never dropped. Waiver players show the day they clear (`W·WED`).
 - **Crowd signal (Step 7.5):** how many people on [Sleeper](https://sleeper.com) (another fantasy site, free public API) added or dropped each player in the last 24 hours. Shown as `▲ 402k` / `▼ 12k` in the waiver wire's Trend column (sort by TRENDING to see what the crowd is grabbing that's free in *your* league), and as a `▼` marker on your own players being dropped. It only **breaks ties** between equally good moves; it never creates a suggestion. Limits: Sleeper users aren't your league, and a 24-hour spike can be hype. If Sleeper is down, the refresh still saves ESPN data and the page says trends are unavailable.
+- **Trades (Step 8):** for every other team, try every 1-for-1, 1-for-2 and 2-for-1 trade and rebuild **both** teams' best lineups. Suggest it only if **both** gain at least **1.0 point per game** rest of season (win-win: a trade that only helps you won't be accepted). The team receiving an extra player drops its lowest-value player, shown on the card. A bigger trade must beat the 1-for-1 inside it by 1+ ppg (no pointless throw-ins). At most 6 ideas, 2 per team. Limits: bench depth for byes and injuries counts as 0, and the other manager's opinion of value may differ. After the league's trade deadline the card is marked CLOSED and the ideas are for reference only.
 - **Start/sit:** for this week only, using ESPN's weekly projection (0 on bye or OUT). Suggests swapping a bench player into a starter's slot when they fit the slot (FLEX takes RB/WR/TE), neither game has kicked off, and the gain is at least **1.0 point**. Shown under "Fix before kickoff".
 
 ## Project structure
@@ -73,6 +74,7 @@ The dashboard only **suggests**. It never makes moves on ESPN; you decide. The *
 │   ├── Card.tsx             # <Card> (numbered section) and <Badge> ([BYE]/[Q] marker) building blocks
 │   ├── LineupCheck.tsx      # "Fix before kickoff": bye/OUT (red) and Q/D (amber) starters, plus start/sit swaps
 │   ├── Waivers.tsx          # "Waiver wire": suggested add/drops + best available, filterable by position
+│   ├── Trades.tsx           # "Trade ideas": win-win trades with other teams, deadline note
 │   ├── Matchup.tsx          # your live score with progress-to-projection bars
 │   ├── LeagueScores.tsx     # "Around the league": every other game this week
 │   ├── StandingsStrip.tsx   # league table strip under the header: rank, record, points, playoff cutoff
@@ -90,6 +92,7 @@ The dashboard only **suggests**. It never makes moves on ESPN; you decide. The *
 │   │   ├── league.ts        # parses all rosters, free agents, player stats, and lineup slot counts into table rows
 │   │   ├── valuation.ts     # player value: expected points/game minus replacement level (FLEX-aware)
 │   │   ├── waivers.ts       # add/drop suggestions: best-lineup points before vs after each move
+│   │   ├── trades.ts        # trade ideas: both teams' best lineups before vs after each trade
 │   │   ├── sleeper.ts       # the only file that calls Sleeper (trending lists, player list)
 │   │   ├── sleeperMatch.ts  # matches Sleeper players to ESPN ones by cleaned name + position
 │   │   ├── lineupAdvice.ts  # start/sit swaps for this week from ESPN's weekly projection
@@ -114,6 +117,7 @@ How data flows:
 ESPN (rosters, free agents, stats, NFL schedule) ──REFRESH button or npm run refresh──> SQLite ──/api/roster (+ valuation.ts)──> Roster.tsx
                                                                                                ├─/api/lineup-check + /api/lineup-advice──> LineupCheck.tsx
                                                                                                ├─/api/waivers (+ waivers.ts)────────────> Waivers.tsx
+                                                                                               ├─/api/trades (+ trades.ts)──────────────> Trades.tsx
                                                                                                └─/api/byes──────────────────────────────> ByeAlerts.tsx
 Sleeper (trending adds/drops; player list cached 24h) ──same refresh──> SQLite (trending table, joined into /api/roster and /api/waivers)
 ESPN ──────────────────────────/api/matchup (live)─────────────────────> Matchup.tsx + LeagueScores.tsx + StandingsStrip.tsx
@@ -128,6 +132,7 @@ ESPN ─────────────────────────
 | `GET /api/lineup-check` | `{ week, flags: [{ player, reason, label }], uncoveredPositions, lastRefreshed, stale }` for this week; `flags: []` = all starters set; `stale` = data over 12h old; 503 if never refreshed |
 | `GET /api/byes` | `{ currentWeek, weeks: [{ week, onBye, startersOnBye, uncoveredPositions }] }` for **next** week onward; `weeks: []` = no problems; 503 if never refreshed |
 | `GET /api/waivers` | `{ freeAgents: [{ playerId, name, position, nflTeam, injuryStatus, status, waiverDate, percentOwned, value, adds, drops }], suggestions: [{ add, drop, gain }], trendingAvailable, lastRefreshed }`, best value first; `suggestions: []` = no move gains 1+ pt/game; 503 if never refreshed |
+| `GET /api/trades` | `{ deadline, deadlinePassed, ideas: [{ partnerTeamId, partnerName, give, get, myDrop, theirDrop, myGain, theirGain }] }`, best for you first; `ideas: []` = no win-win trade; 503 if never refreshed |
 | `GET /api/lineup-advice` | `{ week, swaps: [{ start, sit, slotId, gain }] }` start/sit swaps for this week; `swaps: []` = lineup already best; 503 if never refreshed |
 | `POST /api/refresh` | pulls fresh data from ESPN into the database (same as `npm run refresh`): `{ ok, week, players, finishedAt }`; if only the free-agent fetch fails, rosters are still saved; 409 if one is already running; 502 if ESPN fails (old data kept) |
 | `GET /api/matchup` | `{ matchup, league: [{ home, away, winner }], standings: { playoffTeams, teams: [{ rank, name, wins, losses, ties, pointsFor, isMe, inPlayoffs }] } }` live from ESPN; `matchup` is null if you have no game this week; 502 if ESPN fails |
