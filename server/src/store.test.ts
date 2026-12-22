@@ -18,6 +18,8 @@ import {
   saveSleeperCache,
   getTradeDeadline,
   getLeagueRosters,
+  getNewsUpdatedAt,
+  getRosterNews,
 } from "./store.js";
 import type { FreeAgentList, League, Player } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
@@ -437,6 +439,44 @@ describe("store", () => {
         [3, []],
       ]);
       expect(getLeagueRosters(openDb(":memory:"))).toEqual([]);
+    });
+  });
+
+  describe("news (Step 9)", () => {
+    const news = (id: number, playerId: number, published: string) => ({
+      id,
+      playerId,
+      kind: "RotoWire" as const,
+      headline: `H${id}`,
+      published,
+      url: "https://www.espn.com/nfl/player/_/id/" + playerId,
+    });
+
+    it("saves news for stored players and reads YOUR roster's, newest first", () => {
+      const items = [
+        news(1, 100, "2026-12-20T10:00:00.000Z"), // Zed, team 1
+        news(2, 101, "2026-12-21T10:00:00.000Z"), // Amy, team 1
+        news(2, 100, "2026-12-21T10:00:00.000Z"), // same article, also about Zed
+        news(2, 100, "2026-12-21T10:00:00.000Z"), // exact duplicate: ignored
+        news(3, 200, "2026-12-22T10:00:00.000Z"), // Bo, team 2
+        news(4, 999, "2026-12-22T10:00:00.000Z"), // unknown player: skipped
+      ];
+      saveLeague(db, { ...snap(sampleLeague()), news: items }, START);
+      expect(count(db, "player_news")).toBe(4);
+      expect(getRosterNews(db, 1).map((r) => [r.id, r.name])).toEqual([
+        [2, "Amy Receiver"],
+        [2, "Zed Back"],
+        [1, "Zed Back"],
+      ]);
+      expect(getNewsUpdatedAt(db)).not.toBeNull();
+    });
+
+    it("feed unreachable: clears old news and the timestamp; next refresh works (delete order)", () => {
+      saveLeague(db, { ...snap(sampleLeague()), news: [news(1, 100, "2026-12-20T10:00:00.000Z")] }, START);
+      saveLeague(db, snap(sampleLeague()), START);
+      expect(count(db, "player_news")).toBe(0);
+      expect(getNewsUpdatedAt(db)).toBeNull();
+      expect(getRosterNews(db, 1)).toEqual([]);
     });
   });
 });

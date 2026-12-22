@@ -113,3 +113,15 @@ export async function fetchFreeAgents() {
   // JSON.stringify = Python's json.dumps
   return fetchEspn("view=kona_player_info", { "X-Fantasy-Filter": JSON.stringify(filter) });
 }
+
+// Step 9: recent news about ONE player (ESPN articles, videos, and RotoWire
+// injury/status notes), newest first. Public, so NO cookies (like
+// fetchProTeams). Checked on real data: the ids are the same player ids we
+// store, and asking for several players in one request is rejected (400),
+// so refreshData.ts calls this once per player on your roster.
+export const NEWS_PER_PLAYER = 10;
+export async function fetchPlayerNews(playerId: number) {
+  return getJson(
+    `https://site.api.espn.com/apis/fantasy/v2/games/ffl/news/players?playerId=${playerId}&limit=${NEWS_PER_PLAYER}`,
+  );
+}

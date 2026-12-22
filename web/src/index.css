@@ -157,7 +157,8 @@ code {
     "byes    league"
     "roster  roster"
     "waivers waivers"
-    "trades  trades";
+    "trades  trades"
+    "news    news";
   gap: 1px;
   background: var(--rule);
   border-bottom: 1px solid var(--rule);
@@ -326,6 +327,29 @@ code {
   font-weight: 400;
 }
 
+/* Step 9: links (the page's first). Ink text with a faint underline that
+   darkens on hover, instead of the browser's default blue, which would
+   clash with the black-and-white design. */
+a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 2px;
+}
+a:hover {
+  text-decoration-color: var(--ink);
+}
+/* Step 9: the folded-away extra headlines in the news card. */
+.news-more {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--faint);
+}
+.news-more li + li {
+  margin-top: 4px;
+}
+
 /* Step 7.5: crowd trend markers. Ink for "being added", muted for
    "being dropped": no new color, red stays reserved for must-fix. */
 .trend-up {
@@ -435,7 +459,8 @@ code {
       "byes"
       "roster"
       "waivers"
-      "trades";
+      "trades"
+      "news";
   }
   .area-matchup,
   .area-byes,

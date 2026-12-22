@@ -11,6 +11,8 @@ import {
   getLastRefresh,
   getLeagueRosters,
   getMyRoster,
+  getNewsUpdatedAt,
+  getRosterNews,
   getTradeDeadline,
   getTrendingUpdatedAt,
   getValuationInputs,
@@ -20,6 +22,7 @@ import { refreshFromEspn } from "./refreshData.js";
 import { suggestMoves } from "./waivers.js";
 import { suggestSwaps } from "./lineupAdvice.js";
 import { findTrades } from "./trades.js";
+import { recentNews } from "./news.js";
 import { findByeConflicts } from "./conflicts.js";
 import { checkLineup } from "./lineupCheck.js";
 import { isStale } from "./freshness.js";
@@ -219,6 +222,38 @@ app.get("/api/lineup-advice", (_req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Couldn't work out lineup advice" });
+  }
+});
+
+// Route 10 (Step 9): recent news about YOUR players (free ESPN feed).
+//   { available, updatedAt, players: [{ playerId, name, position, items: [{ id, kind, headline, published, url }] }] }
+// Last 7 days, at most 3 items per player; players with the newest news first.
+// players: [] = nothing new (normal). available: false = the last refresh
+// couldn't reach the news feed.
+app.get("/api/news", (_req, res) => {
+  try {
+    const last = getLastRefresh(db);
+    if (last === null) {
+      res.status(503).json({ error: "No data yet. Run `npm run refresh` in server/" });
+      return;
+    }
+    const rows = getRosterNews(db, Number(process.env.ESPN_TEAM_ID));
+    const recent = recentNews(rows, new Date()) as typeof rows; // same rows, filtered
+
+    // Group by player, keeping the newest-first order. A Map remembers
+    // insertion order (like a Python 3.7+ dict), so the player whose news is
+    // newest comes first.
+    const players = new Map<number, { playerId: number; name: string; position: string | null; items: object[] }>();
+    for (const r of recent) {
+      const p = players.get(r.playerId) ?? { playerId: r.playerId, name: r.name, position: r.position, items: [] };
+      p.items.push({ id: r.id, kind: r.kind, headline: r.headline, published: r.published, url: r.url });
+      players.set(r.playerId, p);
+    }
+    const updatedAt = getNewsUpdatedAt(db);
+    res.json({ available: updatedAt !== null, updatedAt, players: [...players.values()] });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Couldn't read news from the database" });
   }
 });
 

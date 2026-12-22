@@ -7,6 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { FreeAgentList, League, LineupSlotCount } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
 import type { SleeperPlayer, TrendingRow } from "./sleeperMatch.js";
+import type { NewsItem } from "./news.js";
 
 // Everything one `npm run refresh` saves, bundled into one object so callers
 // name each part (Python analogy: keyword arguments) instead of relying on
@@ -21,6 +22,8 @@ export type Snapshot = {
   // Step 7.5. Optional too: undefined = Sleeper couldn't be reached, which is
   // different from [] = Sleeper answered but nobody we know is trending.
   trending?: TrendingRow[];
+  // Step 9. undefined = the news feed couldn't be reached at all.
+  news?: NewsItem[];
 };
 
 // Where a player sits on your fantasy roster.
@@ -109,6 +112,11 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
     "INSERT INTO free_agents (player_id, status, waiver_date, percent_owned) VALUES (?, ?, ?, ?)",
   );
   const insertTrending = db.prepare("INSERT INTO trending (player_id, adds, drops) VALUES (?, ?, ?)");
+  // OR IGNORE: if the same (article, player) pair comes twice, keep the first
+  // instead of failing the whole refresh on the PRIMARY KEY.
+  const insertNews = db.prepare(
+    "INSERT OR IGNORE INTO player_news (id, player_id, kind, headline, published, url) VALUES (?, ?, ?, ?, ?, ?)",
+  );
 
   inTransaction(db, () => {
     // Full replace: wipe the old snapshot, insert the new one.
@@ -116,7 +124,7 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
     // other rows first (roster_slots -> players/teams, pro_games -> pro_teams).
     // (player_stats points at players too, so it goes before players.)
     db.exec(
-      "DELETE FROM trending; DELETE FROM roster_slots; DELETE FROM free_agents; DELETE FROM player_stats; DELETE FROM players; DELETE FROM teams;" +
+      "DELETE FROM player_news; DELETE FROM trending; DELETE FROM roster_slots; DELETE FROM free_agents; DELETE FROM player_stats; DELETE FROM players; DELETE FROM teams;" +
         " DELETE FROM pro_games; DELETE FROM pro_teams; DELETE FROM lineup_slots;",
     );
 
@@ -168,6 +176,18 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
       // Sleeper failed this time: forget the old timestamp, so the page can
       // say "trend data unavailable" instead of pretending it's current.
       db.prepare("DELETE FROM meta WHERE key = ?").run("trending_updated_at");
+    }
+
+    // Step 9: news, for stored players only (it points at players). Same
+    // "unreachable vs nothing new" distinction as trending.
+    if (snapshot.news !== undefined) {
+      const stored = new Set([...rostered, ...keep]);
+      for (const n of snapshot.news) {
+        if (stored.has(n.playerId)) insertNews.run(n.id, n.playerId, n.kind, n.headline, n.published, n.url);
+      }
+      setMeta(db, "news_updated_at", new Date().toISOString());
+    } else {
+      db.prepare("DELETE FROM meta WHERE key = ?").run("news_updated_at");
     }
 
     // Step 8: the trade deadline, a single fact, so it goes in meta too.
@@ -414,6 +434,40 @@ function getMeta(db: DatabaseSync, key: string): string | null {
 // Sleeper (or there has never been one).
 export function getTrendingUpdatedAt(db: DatabaseSync): string | null {
   return getMeta(db, "trending_updated_at");
+}
+
+// Step 9: when news last updated OK, or null if the latest refresh couldn't
+// reach the news feed.
+export function getNewsUpdatedAt(db: DatabaseSync): string | null {
+  return getMeta(db, "news_updated_at");
+}
+
+// Step 9: every stored news item about a player on `teamId`'s roster, with
+// the player's name and position, newest first.
+export type RosterNewsRow = NewsItem & { name: string; position: string | null };
+export function getRosterNews(db: DatabaseSync, teamId: number): RosterNewsRow[] {
+  const rows = db
+    .prepare(
+      `SELECT n.id, n.player_id, n.kind, n.headline, n.published, n.url,
+              players.full_name AS name, players.position
+         FROM player_news AS n
+         JOIN roster_slots ON roster_slots.player_id = n.player_id AND roster_slots.team_id = ?
+         JOIN players      ON players.id = n.player_id
+        ORDER BY n.published DESC, n.id, players.full_name  -- last two: a fixed order for ties
+`,
+    )
+    .all(teamId);
+  return rows.map((r) => ({
+    id: Number(r.id),
+    playerId: Number(r.player_id),
+    // The table only ever holds our three labels; anything else reads as ESPN.
+    kind: r.kind === "RotoWire" || r.kind === "Video" ? r.kind : "ESPN",
+    headline: String(r.headline),
+    published: String(r.published),
+    url: String(r.url),
+    name: String(r.name),
+    position: typeof r.position === "string" ? r.position : null,
+  }));
 }
 
 // Step 8: when trades close (ISO time), or null if ESPN didn't say.

@@ -12,6 +12,7 @@ import StandingsStrip from "./StandingsStrip";
 import RefreshButton from "./RefreshButton";
 import Waivers from "./Waivers";
 import Trades from "./Trades";
+import News from "./News";
 import { useApi } from "./useApi";
 import { useTheme, type Theme } from "./theme";
 import { useAdvice } from "./advice";
@@ -102,6 +103,7 @@ function App() {
         <ByeAlerts />
         <Waivers advice={advice} />
         <Trades advice={advice} />
+        <News />
         <Roster />
       </main>
     </>
