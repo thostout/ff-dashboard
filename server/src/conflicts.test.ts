@@ -12,6 +12,8 @@ function p(name: string, extra: Partial<RosterRow> = {}): RosterRow {
     playerId: 0, // these tests don't look at ids
     lineupSlotId: null, // or at exact slots / projections (Step 7)
     weekProjected: null,
+    adds: null,
+    drops: null,
     name,
     position: "RB",
     nflTeam: "KC",

@@ -23,6 +23,9 @@ export type RosterRow = {
   // Step 7: ESPN's exact lineup slot and this week's projection.
   lineupSlotId: number | null;
   weekProjected: number | null;
+  // Step 7.5: Sleeper adds/drops in the last 24h. null = not trending.
+  adds: number | null;
+  drops: number | null;
 };
 
 // How much a player is worth (mirrors server/src/valuation.ts).
@@ -120,12 +123,14 @@ export type FreeAgent = {
   waiverDate: string | null; // ISO time
   percentOwned: number | null; // % of ESPN leagues that roster him
   value: PlayerValue | null;
+  adds: number | null; // Step 7.5, as in RosterRow
+  drops: number | null;
 };
 
 // One side of a suggested add/drop.
 export type MoveSide = { playerId: number; name: string; position: string; ppg: number; vor: number };
 export type WaiverMove = {
-  add: MoveSide & { status: FreeAgent["status"]; waiverDate: string | null };
+  add: MoveSide & { status: FreeAgent["status"]; waiverDate: string | null; adds: number | null };
   drop: MoveSide;
   gain: number; // how many ppg your best lineup goes up
 };
@@ -134,6 +139,7 @@ export type WaiverMove = {
 export type WaiversResponse = {
   freeAgents: FreeAgent[]; // all of them, best value first
   suggestions: WaiverMove[];
+  trendingAvailable: boolean; // Step 7.5: false = Sleeper didn't answer at the last refresh
   lastRefreshed: string;
 };
 

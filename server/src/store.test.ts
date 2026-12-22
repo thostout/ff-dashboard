@@ -6,7 +6,17 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "./db.js";
-import { saveLeague, recordRefreshFailure, getLastRefresh, getMyRoster, getValuationInputs, getFreeAgents } from "./store.js";
+import {
+  saveLeague,
+  recordRefreshFailure,
+  getLastRefresh,
+  getMyRoster,
+  getValuationInputs,
+  getFreeAgents,
+  getTrendingUpdatedAt,
+  getSleeperCache,
+  saveSleeperCache,
+} from "./store.js";
 import type { FreeAgentList, League, Player } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
 
@@ -190,7 +200,13 @@ describe("store", () => {
     const NO_GAME = { opponent: null, isHome: null, kickoff: null };
     // Step 7 fields: the exact lineup slot and this week's projection. Only
     // Zed (100) has a weekly projection in sampleLeague's stats (12.5).
-    const slot = (lineupSlotId: number, weekProjected: number | null = null) => ({ lineupSlotId, weekProjected });
+    // (adds/drops are Step 7.5's trending numbers: null = no trend data saved here.)
+    const slot = (lineupSlotId: number, weekProjected: number | null = null) => ({
+      lineupSlotId,
+      weekProjected,
+      adds: null,
+      drops: null,
+    });
 
     it("joins each player to their NFL team, bye week, and injury; starters, bench, IR, then A-Z", () => {
       saveLeague(db, snap(mixedLeague()), START);
@@ -312,10 +328,12 @@ describe("store", () => {
         {
           playerId: 300, name: "Cy Freeman", position: "RB", nflTeam: "KC", byeWeek: 5,
           injuryStatus: "ACTIVE", status: "FREEAGENT", waiverDate: null, percentOwned: 40.5,
+          adds: null, drops: null,
         },
         {
           playerId: 301, name: "Wes Waiver", position: "RB", nflTeam: "KC", byeWeek: 5,
           injuryStatus: "ACTIVE", status: "WAIVERS", waiverDate: "2026-12-09T08:00:00.000Z", percentOwned: 12,
+          adds: null, drops: null,
         },
       ]);
     });
@@ -334,6 +352,67 @@ describe("store", () => {
         [300, 50],
         [301, null],
       ]);
+    });
+  });
+  describe("trending and the Sleeper cache (Step 7.5)", () => {
+    // Zed (100) is rostered, Cy (300) is a free agent, 999 isn't stored at all.
+    const trending = [
+      { playerId: 100, adds: 0, drops: 5000 },
+      { playerId: 300, adds: 40000, drops: 0 },
+      { playerId: 999, adds: 7, drops: 0 },
+    ];
+    const cyFreeAgent = (): FreeAgentList => ({
+      players: [player(300, "Cy Freeman")],
+      stats: [],
+      freeAgents: [{ playerId: 300, status: "FREEAGENT", waiverDate: null, percentOwned: 40.5 }],
+    });
+
+    it("saves trends for stored players only and shows them on roster and free-agent rows", () => {
+      saveLeague(db, { ...snap(sampleLeague()), freeAgents: cyFreeAgent(), trending }, START);
+      expect(count(db, "trending")).toBe(2); // 999 skipped: no such player
+      const zed = getMyRoster(db, 1)?.find((p) => p.playerId === 100);
+      expect([zed?.adds, zed?.drops]).toEqual([0, 5000]);
+      expect(getFreeAgents(db).map((f) => [f.playerId, f.adds, f.drops])).toEqual([[300, 40000, 0]]);
+      expect(getTrendingUpdatedAt(db)).not.toBeNull();
+    });
+
+    it("a second refresh replaces the trends (delete order respects the foreign key)", () => {
+      saveLeague(db, { ...snap(sampleLeague()), freeAgents: cyFreeAgent(), trending }, START);
+      // If trending were deleted AFTER players, PRAGMA foreign_keys would throw here.
+      saveLeague(db, { ...snap(sampleLeague()), trending: [{ playerId: 101, adds: 3, drops: 0 }] }, START);
+      expect(db.prepare("SELECT player_id, adds FROM trending").all()).toEqual([{ player_id: 101, adds: 3 }]);
+    });
+
+    it("Sleeper unreachable (undefined): clears trends and the timestamp", () => {
+      saveLeague(db, { ...snap(sampleLeague()), trending }, START);
+      saveLeague(db, snap(sampleLeague()), START);
+      expect(count(db, "trending")).toBe(0);
+      expect(getTrendingUpdatedAt(db)).toBeNull();
+    });
+
+    it("Sleeper answered with nobody we know ([]): no rows, but the timestamp says it worked", () => {
+      saveLeague(db, { ...snap(sampleLeague()), trending: [] }, START);
+      expect(count(db, "trending")).toBe(0);
+      expect(getTrendingUpdatedAt(db)).not.toBeNull();
+    });
+
+    it("Sleeper cache: empty at first, then saved, replaced, and kept across league refreshes", () => {
+      expect(getSleeperCache(db)).toEqual({ players: [], fetchedAt: null });
+      const first = new Date("2026-12-10T10:00:00.000Z");
+      saveSleeperCache(db, [{ sleeperId: "1", nameKey: "a b", position: "RB", team: "KC" }], first);
+      const second = new Date("2026-12-11T10:00:00.000Z");
+      const players = [
+        { sleeperId: "GB", nameKey: "gb", position: "D/ST", team: "GB" },
+        { sleeperId: "2", nameKey: "c d", position: "WR", team: null },
+      ];
+      saveSleeperCache(db, players, second);
+      saveLeague(db, snap(sampleLeague()), START); // must not touch the cache
+      const cache = getSleeperCache(db);
+      expect(cache.fetchedAt).toBe(second.toISOString());
+      // Order isn't promised, so compare sorted by id.
+      expect(cache.players.sort((a, b) => a.sleeperId.localeCompare(b.sleeperId))).toEqual(
+        players.sort((a, b) => a.sleeperId.localeCompare(b.sleeperId)),
+      );
     });
   });
 });

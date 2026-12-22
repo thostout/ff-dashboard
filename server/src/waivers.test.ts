@@ -14,7 +14,8 @@ const SLOTS = [
 
 // Builds a test player. Every player gets a value entry in `values`, so a
 // test only says name, position and ppg. vor defaults to ppg - 10.
-type Spec = { id: number; pos: string; ppg: number; vor?: number; slot?: "starter" | "bench" | "ir" };
+// adds = Sleeper trending adds (Step 7.5), only meaningful for free agents.
+type Spec = { id: number; pos: string; ppg: number; vor?: number; slot?: "starter" | "bench" | "ir"; adds?: number };
 function setup(mine: Spec[], available: Spec[]) {
   const values = new Map<number, { ppg: number; vor: number }>();
   for (const s of [...mine, ...available]) values.set(s.id, { ppg: s.ppg, vor: s.vor ?? s.ppg - 10 });
@@ -25,6 +26,7 @@ function setup(mine: Spec[], available: Spec[]) {
     position: s.pos,
     status: "FREEAGENT" as const, // `as const` = this exact text, not just any string
     waiverDate: null,
+    adds: s.adds ?? null,
   }));
   return { myRoster, freeAgents, values };
 }
@@ -166,12 +168,37 @@ describe("suggestMoves", () => {
   it("passes the waiver status through and handles empty inputs", () => {
     const { myRoster, values } = setup(ROSTER, [{ id: 50, pos: "K", ppg: 11 }]);
     const waived = [
-      { playerId: 50, name: "FA50", position: "K", status: "WAIVERS" as const, waiverDate: "2026-12-16T08:00:00.000Z" },
+      {
+        playerId: 50,
+        name: "FA50",
+        position: "K",
+        status: "WAIVERS" as const,
+        waiverDate: "2026-12-16T08:00:00.000Z",
+        adds: null,
+      },
     ];
     const [move] = suggestMoves(myRoster, waived, values, SLOTS);
     expect(move.add.status).toBe("WAIVERS");
     expect(move.add.waiverDate).toBe("2026-12-16T08:00:00.000Z");
     expect(suggestMoves([], [], new Map(), SLOTS)).toEqual([]);
     expect(suggestMoves(myRoster, [], values, SLOTS)).toEqual([]);
+  });
+
+  it("breaks a tie with the crowd: the more-added free agent wins", () => {
+    // Two identical 11-ppg kickers. Without trends, the lower id (50) wins the
+    // tie; with the crowd adding 51, 51 is suggested instead. Either way the
+    // drop is bench WR 5 (lowest value, costs the lineup nothing): +3.
+    expect(run(ROSTER, [{ id: 50, pos: "K", ppg: 11 }, { id: 51, pos: "K", ppg: 11 }])[0]).toEqual([50, 5, 3]);
+    expect(
+      run(ROSTER, [
+        { id: 50, pos: "K", ppg: 11 },
+        { id: 51, pos: "K", ppg: 11, adds: 9000 },
+      ])[0],
+    ).toEqual([51, 5, 3]);
+  });
+
+  it("never suggests a move just because the crowd likes the player", () => {
+    // +0.5 is below MIN_GAIN, no matter how many people are adding him.
+    expect(run(ROSTER, [{ id: 50, pos: "K", ppg: 8.5, adds: 400000 }])).toEqual([]);
   });
 });
