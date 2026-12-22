@@ -6,11 +6,20 @@ import { fetchMatchup } from "./espn.js";
 import { extractMatchup, extractLeagueScoreboard } from "./matchup.js";
 import { extractStandings } from "./standings.js";
 import { openDb } from "./db.js";
-import { getFreeAgents, getLastRefresh, getMyRoster, getTrendingUpdatedAt, getValuationInputs } from "./store.js";
+import {
+  getFreeAgents,
+  getLastRefresh,
+  getLeagueRosters,
+  getMyRoster,
+  getTradeDeadline,
+  getTrendingUpdatedAt,
+  getValuationInputs,
+} from "./store.js";
 import { valuePlayers } from "./valuation.js";
 import { refreshFromEspn } from "./refreshData.js";
 import { suggestMoves } from "./waivers.js";
 import { suggestSwaps } from "./lineupAdvice.js";
+import { findTrades } from "./trades.js";
 import { findByeConflicts } from "./conflicts.js";
 import { checkLineup } from "./lineupCheck.js";
 import { isStale } from "./freshness.js";
@@ -210,6 +219,33 @@ app.get("/api/lineup-advice", (_req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Couldn't work out lineup advice" });
+  }
+});
+
+// Route 9 (Step 8): win-win trade ideas with other teams in your league.
+//   { deadline, deadlinePassed, ideas: [{ partnerName, give, get, myDrop, theirDrop, myGain, theirGain }] }
+// ideas: [] = no trade helps both sides (normal answer). Ideas are still
+// worked out after the deadline (deadlinePassed: true), so the page can say
+// "for reference only" instead of hiding them. Reads only the database.
+app.get("/api/trades", (_req, res) => {
+  try {
+    const loaded = loadMyRoster(res);
+    if (!loaded) return;
+    const week = requireWeek(loaded.last, res);
+    if (week === null) return;
+
+    const inputs = getValuationInputs(db);
+    const { values } = valuePlayers(inputs, week);
+    const ideas = findTrades(Number(process.env.ESPN_TEAM_ID), getLeagueRosters(db), values, inputs.lineupSlots);
+    const deadline = getTradeDeadline(db);
+    res.json({
+      deadline,
+      deadlinePassed: deadline !== null && new Date(deadline).getTime() < Date.now(),
+      ideas,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Couldn't work out trade ideas" });
   }
 });
 

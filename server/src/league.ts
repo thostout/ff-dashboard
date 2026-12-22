@@ -39,6 +39,7 @@ export type League = {
   rosterSlots: RosterSlot[];
   stats: PlayerStats[]; // Step 6
   lineupSlots: LineupSlotCount[]; // Step 6; [] if settings weren't sent
+  tradeDeadline: string | null; // Step 8: ISO time trades close; null = not sent / no deadline
 };
 
 // Step 7: one free agent (or player on waivers) in YOUR league.
@@ -138,6 +139,16 @@ function extractLineupSlots(data: Record<string, unknown>): LineupSlotCount[] {
   return slots;
 }
 
+// Step 8: when trading closes. ESPN sends settings.tradeSettings.deadlineDate
+// in milliseconds since 1970 (real value: 1796230800000 = Dec 2, 2026 noon ET).
+// Missing or not a positive number = we don't know, which is not an error.
+export function extractTradeDeadline(data: Record<string, unknown>): string | null {
+  const settings = isObject(data.settings) ? data.settings : {};
+  const trade = isObject(settings.tradeSettings) ? settings.tradeSettings : {};
+  const ms = numberOrNull(trade.deadlineDate);
+  return ms !== null && ms > 0 ? new Date(ms).toISOString() : null;
+}
+
 export function extractLeague(data: unknown): League {
   if (!isObject(data) || !Array.isArray(data.teams)) {
     throw new Error("ESPN response had no teams list (cookies may be expired)");
@@ -195,6 +206,7 @@ export function extractLeague(data: unknown): League {
     rosterSlots,
     stats: [...stats.values()],
     lineupSlots: extractLineupSlots(data),
+    tradeDeadline: extractTradeDeadline(data),
   };
 }
 

@@ -146,3 +146,22 @@ export type WaiversResponse = {
 // /api/lineup-advice: "start X over Y" for this week.
 export type LineupSwap = { start: RosterRow; sit: RosterRow; slotId: number; gain: number };
 export type LineupAdviceResponse = { week: number; swaps: LineupSwap[] };
+
+// --- Step 8: trade ideas. Mirror server/src/trades.ts (TradeIdea).
+export type TradeIdea = {
+  partnerTeamId: number;
+  partnerName: string;
+  give: MoveSide[]; // your players going to them
+  get: MoveSide[]; // their players coming to you
+  myDrop: MoveSide | null; // who you'd drop to make room (1-for-2)
+  theirDrop: MoveSide | null; // who they'd drop (2-for-1)
+  myGain: number; // ppg your best lineup goes up
+  theirGain: number; // ppg theirs goes up
+};
+
+// /api/trades
+export type TradesResponse = {
+  deadline: string | null; // ISO time trades close; null = unknown
+  deadlinePassed: boolean;
+  ideas: TradeIdea[];
+};
