@@ -419,6 +419,32 @@ code {
 .leading {
   font-weight: 700;
 }
+/* A start/sit swap: the lines on the left, the gain pinned top right in its
+   own column, so on a phone it never drops between START and SIT. */
+.swap {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  column-gap: 12px;
+}
+.swap-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.swap-gain {
+  white-space: nowrap;
+  text-align: right;
+}
+/* The "only if he's cleared to play" note under a questionable swap: a soft
+   fill so it reads as part of the advice, not as a separate warning. */
+.swap-if {
+  margin-top: 4px;
+  padding: 6px 9px;
+  background: var(--fill);
+  border-radius: var(--radius-small);
+}
 
 /* BYE, OUT, Q ...: small monospace markers on a soft fill with small
    corners (a rounded rectangle, not a pill). Red tint only for "won't play". */

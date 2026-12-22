@@ -144,7 +144,14 @@ export type WaiversResponse = {
 };
 
 // /api/lineup-advice: "start X over Y" for this week.
-export type LineupSwap = { start: RosterRow; sit: RosterRow; slotId: number; gain: number };
+export type LineupSwap = {
+  start: RosterRow;
+  sit: RosterRow;
+  slotId: number;
+  gain: number;
+  uncertain: boolean; // start is questionable (Q/D): only if he's cleared to play
+  fallback: { start: RosterRow; gain: number } | null; // healthy plan B (uncertain swaps only)
+};
 export type LineupAdviceResponse = { week: number; swaps: LineupSwap[] };
 
 // --- Step 8: trade ideas. Mirror server/src/trades.ts (TradeIdea).

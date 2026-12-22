@@ -9,8 +9,15 @@
 //
 // Each suggestion is a one-for-one swap you could make in ESPN's lineup
 // screen: "move bench player B into starter A's slot, A to the bench".
+//
+// Questionable players: the projection doesn't know whether a Q/D player
+// will be cleared, so a swap that STARTS one is marked `uncertain` (the page
+// says "only if he's cleared to play" with his kickoff as the deadline). And
+// because the greedy pick goes by projection alone, a questionable player
+// can hide a healthy bench option that is ALSO an upgrade: that one is
+// returned as the swap's `fallback` ("if not, start Y instead").
 import { SLOT_POSITIONS } from "./valuation.js";
-import { isLocked } from "./lineupCheck.js";
+import { isLocked, mightNotPlay } from "./lineupCheck.js";
 import type { RosterRow } from "./store.js";
 
 // A swap must gain at least this many projected points this week.
@@ -29,6 +36,10 @@ export type LineupSwap = {
   sit: Row; // a starter
   slotId: number; // the lineup slot they trade (e.g. 23 = FLEX)
   gain: number; // start.weekProjected - sit.weekProjected
+  uncertain: boolean; // `start` is questionable (Q/D): only if he's cleared to play
+  // Only for uncertain swaps: the best HEALTHY bench player (not used in any
+  // other swap) who also beats `sit` by MIN_SWAP_GAIN+. null = none.
+  fallback: { start: Row; gain: number } | null;
 };
 
 export function suggestSwaps(roster: Row[], now: Date): LineupSwap[] {
@@ -49,7 +60,9 @@ export function suggestSwaps(roster: Row[], now: Date): LineupSwap[] {
     for (const start of bench) {
       if (!allowed.includes(start.position!)) continue;
       const gain = start.weekProjected! - sit.weekProjected!;
-      if (gain >= MIN_SWAP_GAIN - EPSILON) pairs.push({ start, sit, slotId: sit.lineupSlotId!, gain });
+      if (gain >= MIN_SWAP_GAIN - EPSILON) {
+        pairs.push({ start, sit, slotId: sit.lineupSlotId!, gain, uncertain: false, fallback: null });
+      }
     }
   }
 
@@ -64,6 +77,23 @@ export function suggestSwaps(roster: Row[], now: Date): LineupSwap[] {
     swaps.push(pair);
     used.add(pair.start.playerId);
     used.add(pair.sit.playerId);
+  }
+
+  // 4. Questionable starts: mark them, and look for a healthy fallback among
+  //    the pairs we already built (same sit, healthy start, not used by any
+  //    swap). `pairs` is sorted best gain first, so the first match is the
+  //    best one. Each fallback is offered once.
+  for (const swap of swaps) {
+    swap.uncertain = mightNotPlay(swap.start.injuryStatus);
+    if (!swap.uncertain) continue;
+    const alt = pairs.find(
+      (q) =>
+        q.sit.playerId === swap.sit.playerId && !used.has(q.start.playerId) && !mightNotPlay(q.start.injuryStatus),
+    );
+    if (alt) {
+      swap.fallback = { start: alt.start, gain: alt.gain };
+      used.add(alt.start.playerId);
+    }
   }
   return swaps;
 }
