@@ -4,7 +4,7 @@ A tool for managing an ESPN fantasy football team: live scoreboard, roster
 conflict checks, waiver/trade suggestions, and a news layer — built to
 practice the full lifecycle of a real web app, not just the happy path.
 
-**Status:** In progress — Step 10 complete (redesign: three tabs, This week / My team / Moves, and a softer look). Next: Step 11 (deploy).
+**Status:** Steps 0–10 complete. The app runs locally on your own computer (see Local setup); deploying it is optional and not planned for now.
 
 ## Stack
 
@@ -42,7 +42,7 @@ Built to deliberately practice, in order:
 - [x] **8** — Trade finder (win-win 1-for-1, 1-for-2, 2-for-1 ideas; trade deadline shown)
 - [x] **9** — News layer: free ESPN news feed, headlines + links for your roster (no paid APIs)
 - [x] **10** — Redesign: three tabs (This week / My team / Moves), sections on soft surfaces with real gaps, collapsed league, one-line empty states
-- [ ] **11** — Deploy
+- [ ] **11** — Deploy (optional, later): the app runs locally for now
 
 ## Page layout (Step 10)
 
