@@ -165,3 +165,17 @@ export type TradesResponse = {
   deadlinePassed: boolean;
   ideas: TradeIdea[];
 };
+
+// --- Step 9: player news. Mirror server/src/news.ts and /api/news.
+export type NewsItem = {
+  id: number; // ESPN's article id
+  kind: "ESPN" | "RotoWire" | "Video";
+  headline: string;
+  published: string; // ISO time
+  url: string; // article, or the player's ESPN page
+};
+export type NewsResponse = {
+  available: boolean; // false = the last refresh couldn't reach the news feed
+  updatedAt: string | null;
+  players: { playerId: number; name: string; position: string | null; items: NewsItem[] }[];
+};

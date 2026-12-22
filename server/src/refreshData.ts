@@ -10,10 +10,12 @@
 //                     \-> extractProGames()  /
 //   fetchFreeAgents() -> extractFreeAgents() (Step 7; optional, see below)
 //   loadSleeper()     -> matchTrending()     (Step 7.5; optional too)
+//   loadNews()        -> extractPlayerNews() (Step 9; optional, after rosters)
 //      (espn.ts,          (parsers)            (store.ts)
 //       sleeper.ts)
 import type { DatabaseSync } from "node:sqlite";
-import { fetchAllRosters, fetchFreeAgents, fetchProTeams } from "./espn.js";
+import { fetchAllRosters, fetchFreeAgents, fetchPlayerNews, fetchProTeams } from "./espn.js";
+import { extractPlayerNews, mapWithLimit, type NewsItem } from "./news.js";
 import { extractFreeAgents, extractLeague, type FreeAgentList } from "./league.js";
 import { extractProTeams, extractProGames } from "./proTeams.js";
 import { saveLeague, recordRefreshFailure, getSleeperCache, saveSleeperCache } from "./store.js";
@@ -41,6 +43,7 @@ export type RefreshSummary = {
   proGames: number;
   freeAgents: number | null; // null = the free-agent request failed (rest still saved)
   trending: number | null; // players with trend data; null = Sleeper failed (rest still saved)
+  news: number | null; // news items saved for your roster; null = news feed failed (rest still saved)
   sleeperListDownloaded: boolean; // true = fetched the 14 MB list this time, false = used the cache
   week: number | null;
   seconds: number;
@@ -90,6 +93,25 @@ async function loadSleeper(db: DatabaseSync): Promise<SleeperInputs> {
   };
 }
 
+// Step 9: news about each player on YOUR roster, 4 requests at a time (one
+// request per player: ESPN rejects asking about several at once). One
+// player's news failing just means no news for him; only if EVERY request
+// fails do we treat the feed as down and throw.
+const NEWS_CONCURRENCY = 4;
+async function loadNews(playerIds: number[]): Promise<NewsItem[]> {
+  const results = await mapWithLimit(playerIds, NEWS_CONCURRENCY, async (id) =>
+    extractPlayerNews(await fetchPlayerNews(id), id),
+  );
+  const ok = results.filter((r) => r.ok);
+  if (playerIds.length > 0 && ok.length === 0) {
+    const first = results[0];
+    const reason = !first.ok && first.error instanceof Error ? first.error.message : "unknown error";
+    throw new Error(`every news request failed (${reason})`);
+  }
+  // flatMap = map then flatten one level (Python: [x for r in ok for x in r.value]).
+  return ok.flatMap((r) => (r.ok ? r.value : []));
+}
+
 export async function refreshFromEspn(db: DatabaseSync): Promise<RefreshSummary> {
   const startedAt = new Date();
   try {
@@ -130,7 +152,16 @@ export async function refreshFromEspn(db: DatabaseSync): Promise<RefreshSummary>
       const espnPlayers = [...league.players, ...(freeAgents?.players ?? [])];
       trending = matchTrending(sleeper.adds, sleeper.drops, sleeper.players, espnPlayers, proTeams);
     }
-    saveLeague(db, { league, proTeams, proGames, freeAgents, trending }, startedAt);
+    // Step 9: news for your roster. This needs the roster first, so it runs
+    // after the downloads above (about a second for ~17 players).
+    const myTeamId = Number(process.env.ESPN_TEAM_ID);
+    const myPlayerIds = league.rosterSlots.filter((s) => s.teamId === myTeamId).map((s) => s.playerId);
+    const news = await loadNews(myPlayerIds).catch((err: unknown) => {
+      console.error("News unavailable:", err instanceof Error ? err.message : err);
+      return undefined;
+    });
+
+    saveLeague(db, { league, proTeams, proGames, freeAgents, trending, news }, startedAt);
 
     return {
       teams: league.teams.length,
@@ -140,6 +171,7 @@ export async function refreshFromEspn(db: DatabaseSync): Promise<RefreshSummary>
       proGames: proGames.length,
       freeAgents: freeAgents ? freeAgents.freeAgents.length : null,
       trending: trending ? trending.length : null,
+      news: news ? news.length : null,
       sleeperListDownloaded: sleeper?.downloaded ?? false,
       week: league.scoringPeriod,
       seconds: (Date.now() - startedAt.getTime()) / 1000,

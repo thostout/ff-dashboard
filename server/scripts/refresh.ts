@@ -27,6 +27,10 @@ try {
     const list = s.sleeperListDownloaded ? "downloaded Sleeper's player list" : "used cached Sleeper player list";
     console.log(`Trending: ${s.trending} players matched (${list}).`);
   }
+  // Step 9: news is optional too.
+  console.log(
+    s.news === null ? "News: unavailable (ESPN news feed didn't answer)." : `News: ${s.news} items for your roster.`,
+  );
 } catch (err) {
   // refreshFromEspn already recorded the failure in the database.
   const message = err instanceof Error ? err.message : String(err);

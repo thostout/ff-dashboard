@@ -12,7 +12,7 @@
 //   pro_games    one row per NFL team per week: opponent + kickoff time
 //   refreshes    a log of every `npm run refresh`, success or failure
 //   (Steps 6-7.5 add player_stats, lineup_slots, free_agents, trending,
-//    sleeper_players and meta; each is explained where it's created.)
+//    sleeper_players, meta and player_news; each is explained where it's created.)
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -132,6 +132,20 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
+  );
+
+  -- Step 9: recent news about the players on YOUR roster (ESPN's free feed).
+  -- Headlines and links only, never article text. One article can be about
+  -- two players, so the key is the PAIR (article, player). Rebuilt on every
+  -- refresh, like trending.
+  CREATE TABLE IF NOT EXISTS player_news (
+    id        INTEGER NOT NULL,                      -- ESPN's article id
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    kind      TEXT NOT NULL,                         -- "ESPN", "RotoWire" or "Video"
+    headline  TEXT NOT NULL,
+    published TEXT NOT NULL,                         -- ISO time
+    url       TEXT NOT NULL,                         -- article, or the player's ESPN page
+    PRIMARY KEY (id, player_id)
   );
 
   CREATE TABLE IF NOT EXISTS refreshes (
