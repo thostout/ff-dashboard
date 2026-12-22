@@ -170,6 +170,10 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
       db.prepare("DELETE FROM meta WHERE key = ?").run("trending_updated_at");
     }
 
+    // Step 8: the trade deadline, a single fact, so it goes in meta too.
+    if (league.tradeDeadline !== null) setMeta(db, "trade_deadline", league.tradeDeadline);
+    else db.prepare("DELETE FROM meta WHERE key = ?").run("trade_deadline");
+
     db.prepare(
       "INSERT INTO refreshes (started_at, finished_at, ok, scoring_period) VALUES (?, ?, 1, ?)",
     ).run(startedAt.toISOString(), new Date().toISOString(), league.scoringPeriod);
@@ -412,6 +416,11 @@ export function getTrendingUpdatedAt(db: DatabaseSync): string | null {
   return getMeta(db, "trending_updated_at");
 }
 
+// Step 8: when trades close (ISO time), or null if ESPN didn't say.
+export function getTradeDeadline(db: DatabaseSync): string | null {
+  return getMeta(db, "trade_deadline");
+}
+
 // The cached Sleeper player list and when it was downloaded.
 // fetchedAt null = never downloaded, so refreshData.ts must download it.
 export function getSleeperCache(db: DatabaseSync): { players: SleeperPlayer[]; fetchedAt: string | null } {
@@ -439,4 +448,43 @@ export function saveSleeperCache(db: DatabaseSync, players: SleeperPlayer[], fet
     for (const p of players) insert.run(p.sleeperId, p.nameKey, p.position, p.team);
     setMeta(db, "sleeper_players_fetched_at", fetchedAt.toISOString());
   });
+}
+
+// --- Every team's roster (Step 8, trade finder) -----------------------------
+
+// One fantasy team with the few fields the trade finder needs per player.
+export type LeagueTeam = {
+  teamId: number;
+  name: string;
+  players: { playerId: number; name: string; position: string | null; slot: Slot }[];
+};
+
+// All teams in the league, each with its players (A-Z). Teams with nobody
+// on them still appear, with players: [].
+export function getLeagueRosters(db: DatabaseSync): LeagueTeam[] {
+  const teams = db.prepare("SELECT id, name FROM teams ORDER BY id").all();
+  const rows = db
+    .prepare(
+      `SELECT roster_slots.team_id, players.id AS player_id, players.full_name AS name,
+              players.position, roster_slots.lineup_slot_id
+         FROM roster_slots
+         JOIN players ON players.id = roster_slots.player_id
+        ORDER BY players.full_name`,
+    )
+    .all();
+  // Build the teams first, then drop each player into his team's list.
+  // (Python: {t.id: LeagueTeam(...) for t in teams}, then append.)
+  const byId = new Map<number, LeagueTeam>();
+  for (const t of teams) {
+    byId.set(Number(t.id), { teamId: Number(t.id), name: String(t.name), players: [] });
+  }
+  for (const r of rows) {
+    byId.get(Number(r.team_id))?.players.push({
+      playerId: Number(r.player_id),
+      name: String(r.name),
+      position: typeof r.position === "string" ? r.position : null,
+      slot: slotKind(r.lineup_slot_id),
+    });
+  }
+  return [...byId.values()];
 }

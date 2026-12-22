@@ -1,7 +1,7 @@
 // league.test.ts — unit tests for extractLeague (in league.ts).
 // Fake data shaped like the real ESPN all-rosters response. Run with: npm test
 import { describe, it, expect } from "vitest";
-import { extractFreeAgents, extractLeague } from "./league.js";
+import { extractFreeAgents, extractLeague, extractTradeDeadline } from "./league.js";
 
 // --- Fixture builders ---------------------------------------------------
 
@@ -246,5 +246,20 @@ describe("extractFreeAgents", () => {
     expect(extractFreeAgents({ players: [] }, 2026, 13)).toEqual({ players: [], stats: [], freeAgents: [] });
     expect(() => extractFreeAgents({ error: "nope" }, 2026, 13)).toThrow("no players list");
     expect(() => extractFreeAgents(null, 2026, 13)).toThrow("no players list");
+  });
+});
+
+// --- Step 8: trade deadline -------------------------------------------------------
+describe("extractTradeDeadline", () => {
+  it("turns ESPN's milliseconds into an ISO time", () => {
+    // The real value from our league: Dec 2, 2026, noon Eastern.
+    const data = { settings: { tradeSettings: { deadlineDate: 1796230800000 } } };
+    expect(extractTradeDeadline(data)).toBe("2026-12-02T17:00:00.000Z");
+  });
+
+  it("returns null when it's missing, zero, or not a number", () => {
+    expect(extractTradeDeadline({})).toBeNull();
+    expect(extractTradeDeadline({ settings: { tradeSettings: { deadlineDate: 0 } } })).toBeNull();
+    expect(extractTradeDeadline({ settings: { tradeSettings: { deadlineDate: "soon" } } })).toBeNull();
   });
 });

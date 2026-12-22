@@ -16,6 +16,8 @@ import {
   getTrendingUpdatedAt,
   getSleeperCache,
   saveSleeperCache,
+  getTradeDeadline,
+  getLeagueRosters,
 } from "./store.js";
 import type { FreeAgentList, League, Player } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
@@ -54,6 +56,7 @@ function sampleLeague(): League {
       { slotId: 2, count: 2 }, // RB
       { slotId: 23, count: 1 }, // FLEX
     ],
+    tradeDeadline: "2026-12-02T17:00:00.000Z", // Step 8
   };
 }
 
@@ -413,6 +416,27 @@ describe("store", () => {
       expect(cache.players.sort((a, b) => a.sleeperId.localeCompare(b.sleeperId))).toEqual(
         players.sort((a, b) => a.sleeperId.localeCompare(b.sleeperId)),
       );
+    });
+  });
+
+  describe("trade finder inputs (Step 8)", () => {
+    it("stores the trade deadline, and forgets it when ESPN stops sending it", () => {
+      expect(getTradeDeadline(db)).toBeNull();
+      saveLeague(db, snap(sampleLeague()), START);
+      expect(getTradeDeadline(db)).toBe("2026-12-02T17:00:00.000Z");
+      saveLeague(db, snap({ ...sampleLeague(), tradeDeadline: null }), START);
+      expect(getTradeDeadline(db)).toBeNull();
+    });
+
+    it("getLeagueRosters: every team with its players, empty teams included", () => {
+      saveLeague(db, snap(sampleLeague()), START);
+      const teams = getLeagueRosters(db);
+      expect(teams.map((t) => [t.teamId, t.players.map((p) => p.name)])).toEqual([
+        [1, ["Amy Receiver", "Zed Back"]],
+        [2, ["Bo Kicker"]],
+        [3, []],
+      ]);
+      expect(getLeagueRosters(openDb(":memory:"))).toEqual([]);
     });
   });
 });

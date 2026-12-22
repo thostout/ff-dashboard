@@ -11,6 +11,7 @@ import LineupCheck from "./LineupCheck";
 import StandingsStrip from "./StandingsStrip";
 import RefreshButton from "./RefreshButton";
 import Waivers from "./Waivers";
+import Trades from "./Trades";
 import { useApi } from "./useApi";
 import { useTheme, type Theme } from "./theme";
 import { useAdvice } from "./advice";
@@ -100,6 +101,7 @@ function App() {
         <LeagueScores state={matchup} />
         <ByeAlerts />
         <Waivers advice={advice} />
+        <Trades advice={advice} />
         <Roster />
       </main>
     </>
