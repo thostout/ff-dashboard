@@ -30,7 +30,8 @@ function ServerStatus() {
   const { data, error } = useApi<Health>("/api/health");
   if (error) return <span className="danger-text" title={error}>SERVER OFFLINE</span>;
   if (!data) return <span>CONNECTING</span>;
-  return <span>SERVER OK</span>;
+  // hide-narrow: on a phone "all fine" isn't worth the space (OFFLINE above still shows).
+  return <span className="hide-narrow">SERVER OK</span>;
 }
 
 // LIGHT / DARK switch: two flat text buttons; the active one is underlined.

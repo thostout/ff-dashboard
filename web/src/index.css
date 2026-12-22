@@ -229,6 +229,12 @@ code {
     "matchup keynews"
     "league  league";
 }
+/* Side-by-side cards match heights, so a short Key news doesn't leave an
+   empty gap under it next to the taller Matchup. */
+.area-matchup,
+.area-keynews {
+  align-self: stretch;
+}
 .grid-team {
   grid-template-areas:
     "byes   byes"
@@ -378,7 +384,13 @@ code {
   padding-top: 0;
 }
 .row-main {
-  flex: 1; /* takes up the leftover space, pushing side info to the right */
+  /* Takes the leftover space, pushing side info to the right. The 11rem
+     "basis" = when less than that is left, the side note drops to the next
+     line instead of squeezing the name onto two lines. */
+  flex: 1 1 11rem;
+}
+.nowrap {
+  white-space: nowrap;
 }
 .row-stack {
   flex-direction: column; /* items on top of each other */
@@ -607,6 +619,24 @@ a:hover {
   .card-compact {
     padding-top: 12px;
     padding-bottom: 12px;
+  }
+  /* Bigger tap targets on a phone (fingers, not a mouse). Padding makes the
+     touchable area larger; the matching negative margin keeps the layout
+     exactly where it was, so only the invisible hit area grows. */
+  .text-switch button,
+  .text-button {
+    padding: 8px 4px;
+    margin: -8px -4px;
+  }
+  .topbar-meta {
+    gap: 10px 16px;
+  }
+  .tab {
+    padding: 10px 12px;
+  }
+  .fold > summary,
+  details > summary {
+    padding: 6px 0;
   }
   .hide-narrow {
     display: none;
