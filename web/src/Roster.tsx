@@ -80,14 +80,14 @@ export default function Roster() {
   // Early returns pick which state to show. Order matters.
   if (error && !data) {
     return (
-      <Card index={5} title={TITLE} area="roster">
+      <Card title={TITLE} area="roster">
         <p className="muted">Couldn't load roster: {error}</p>
       </Card>
     );
   }
   if (!data) {
     return (
-      <Card index={5} title={TITLE} area="roster">
+      <Card title={TITLE} area="roster">
         <p className="muted">Loading roster...</p>
       </Card>
     );
@@ -103,7 +103,7 @@ export default function Roster() {
 
   if (players.length === 0) {
     return (
-      <Card index={5} title={TITLE} area="roster">
+      <Card title={TITLE} area="roster">
         <p>No players on this roster.</p>
         {ageNote}
       </Card>
@@ -111,7 +111,7 @@ export default function Roster() {
   }
 
   return (
-    <Card index={5} title={TITLE} note={`${players.length} PLAYERS`} area="roster">
+    <Card title={TITLE} note={`${players.length} PLAYERS`} area="roster">
       {/* The wrapper scrolls sideways on a very narrow screen instead of
           squashing the table. */}
       <div className="table-scroll">

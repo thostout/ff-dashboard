@@ -1,14 +1,17 @@
-// App.tsx — the whole page: a compact monospace header bar, then a grid of
-// sections divided by 1px lines.
-// Where each section sits is decided in index.css (`grid-template-areas`), so
-// adding a section for a later step (waivers, trades...) means one new
-// component here plus one new name in the CSS grid.
+// App.tsx — the whole page: a compact monospace header bar, three tabs
+// (Step 10), and under them the active tab's grid of sections:
+//   THIS WEEK  fix-before-kickoff, your matchup, key news, league (folded)
+//   MY TEAM    upcoming byes, roster, all player news
+//   MOVES      waiver wire, trade ideas
+// Where each section sits inside a tab is decided in index.css
+// (`grid-template-areas`), so adding a section means one component here
+// plus one name in that tab's CSS grid.
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import Roster from "./Roster";
 import Matchup from "./Matchup";
 import LeagueScores from "./LeagueScores";
 import ByeAlerts from "./ByeAlerts";
 import LineupCheck from "./LineupCheck";
-import StandingsStrip from "./StandingsStrip";
 import RefreshButton from "./RefreshButton";
 import Waivers from "./Waivers";
 import Trades from "./Trades";
@@ -16,7 +19,9 @@ import News from "./News";
 import { useApi } from "./useApi";
 import { useTheme, type Theme } from "./theme";
 import { useAdvice } from "./advice";
-import type { Health, MatchupResponse } from "./types";
+import { TABS, useTab, type TabId } from "./tabs";
+import { labelTone } from "./format";
+import type { Health, LineupCheck as LineupCheckData, MatchupResponse, NewsResponse } from "./types";
 
 const ONE_MINUTE = 60_000; // in milliseconds
 
@@ -71,6 +76,89 @@ function AdviceSwitch({ advice, setAdvice }: { advice: boolean; setAdvice: (on: 
   );
 }
 
+// The three tabs, as an accessible "tablist" (the standard pattern screen
+// readers know): each tab is a button with role="tab", aria-selected says
+// which is on, and aria-controls points at the panel it shows.
+// Keyboard: Tab moves INTO the bar (only the active tab is a Tab stop, the
+// "roving tabindex" pattern); Left/Right arrows (and Home/End) switch tabs.
+// `fixCount` puts the number of lineup problems on THIS WEEK, so a must-fix
+// issue is visible from the other tabs too: red when a starter won't play.
+function TabBar({
+  tab,
+  setTab,
+  fix,
+}: {
+  tab: TabId;
+  setTab: (t: TabId) => void;
+  fix: { count: number; urgent: boolean };
+}) {
+  // References to the tab buttons, so the arrow keys can move focus.
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  function onKeyDown(e: KeyboardEvent, i: number) {
+    let next: number | null = null;
+    if (e.key === "ArrowRight") next = (i + 1) % TABS.length; // wraps around, like Python's %
+    if (e.key === "ArrowLeft") next = (i - 1 + TABS.length) % TABS.length;
+    if (e.key === "Home") next = 0;
+    if (e.key === "End") next = TABS.length - 1;
+    if (next === null) return; // any other key: let the browser handle it
+    e.preventDefault(); // stop the page from scrolling
+    setTab(TABS[next].id);
+    refs.current[next]?.focus();
+  }
+
+  return (
+    <nav className="tabs" role="tablist" aria-label="Sections">
+      {TABS.map((t, i) => {
+        const active = t.id === tab;
+        return (
+          <button
+            key={t.id}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            id={`tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            aria-controls={`panel-${t.id}`}
+            tabIndex={active ? 0 : -1}
+            className={active ? "tab active" : "tab"}
+            onClick={() => setTab(t.id)}
+            onKeyDown={(e) => onKeyDown(e, i)}
+          >
+            {t.label}
+            {t.id === "week" && fix.count > 0 && (
+              <span
+                className={fix.urgent ? "tab-count urgent" : "tab-count"}
+                aria-label={`${fix.count} lineup issue${fix.count === 1 ? "" : "s"}`}
+              >
+                {fix.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+// One tab's content. Every panel stays on the page (just `hidden` when not
+// active), so switching is instant and REFRESH updates all of them.
+function Panel({ id, tab, children }: { id: TabId; tab: TabId; children: ReactNode }) {
+  return (
+    <main
+      id={`panel-${id}`}
+      role="tabpanel"
+      aria-labelledby={`tab-${id}`}
+      className={`grid grid-${id}`}
+      hidden={id !== tab}
+    >
+      {children}
+    </main>
+  );
+}
+
 function App() {
   const [theme, setTheme] = useTheme();
   // Lives HERE (the top) because two cards need it: the lineup check and
@@ -80,6 +168,19 @@ function App() {
   // your game, everyone else's), refreshing every minute because scores are live.
   const matchup = useApi<MatchupResponse>("/api/matchup", ONE_MINUTE);
   const week = matchup.data?.matchup?.week; // `?.` = stop if anything is missing
+  const [tab, setTab] = useTab();
+  // Step 10: fetched here, not inside the cards, because more than one place
+  // needs them: the lineup check also feeds the tab's must-fix count, and
+  // news feeds both "key news" (THIS WEEK) and "player news" (MY TEAM).
+  const lineup = useApi<LineupCheckData>("/api/lineup-check");
+  const news = useApi<NewsResponse>("/api/news");
+  const flags = lineup.data?.flags ?? [];
+  const uncovered = lineup.data?.uncoveredPositions ?? [];
+  const fix = {
+    count: flags.length + uncovered.length,
+    // Red when a starter won't play or a position can't be filled; a Q alone isn't urgent.
+    urgent: uncovered.length > 0 || flags.some((f) => labelTone(f.label) === "danger"),
+  };
 
   return (
     <>
@@ -93,19 +194,24 @@ function App() {
           <ThemeSwitch theme={theme} setTheme={setTheme} />
         </nav>
       </header>
-      {/* League table, right under the header. Same shared /api/matchup data. */}
-      <StandingsStrip state={matchup} />
-      {/* Most actionable first: what to fix in your lineup this week. */}
-      <main className="grid">
-        <LineupCheck advice={advice} />
+      <TabBar tab={tab} setTab={setTab} fix={fix} />
+      {/* Inside each tab, most actionable first (also the reading order
+          for screen readers and the 01, 02... numbers). */}
+      <Panel id="week" tab={tab}>
+        <LineupCheck advice={advice} state={lineup} />
         <Matchup state={matchup} />
+        <News state={news} mode="key" onShowAll={() => setTab("team")} />
         <LeagueScores state={matchup} />
+      </Panel>
+      <Panel id="team" tab={tab}>
         <ByeAlerts />
+        <Roster />
+        <News state={news} mode="all" />
+      </Panel>
+      <Panel id="moves" tab={tab}>
         <Waivers advice={advice} />
         <Trades advice={advice} />
-        <News />
-        <Roster />
-      </main>
+      </Panel>
     </>
   );
 }

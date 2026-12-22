@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 
 // Where the server lives. One constant instead of a URL typed in 5 files,
-// so Step 10 (deploy) only has to change it here.
+// so Step 11 (deploy) only has to change it here.
 export const API_BASE = "http://localhost:3001";
 
 // The name of a browser event fired after the REFRESH button saves new data.

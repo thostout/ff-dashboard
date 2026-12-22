@@ -66,21 +66,21 @@ export default function Trades({ advice }: { advice: boolean }) {
   // Advice OFF: don't even show the ideas (the whole card is advice).
   if (!advice) {
     return (
-      <Card index={7} title={TITLE} area="trades">
+      <Card title={TITLE} area="trades">
         <p className="muted">Advice is off. Turn ADVICE on at the top to see trade ideas.</p>
       </Card>
     );
   }
   if (error && !data) {
     return (
-      <Card index={7} title={TITLE} area="trades">
+      <Card title={TITLE} area="trades">
         <p className="muted">Couldn't load trade ideas: {error}</p>
       </Card>
     );
   }
   if (!data) {
     return (
-      <Card index={7} title={TITLE} area="trades">
+      <Card title={TITLE} area="trades">
         <p className="muted">Checking every roster in the league...</p>
       </Card>
     );
@@ -88,7 +88,7 @@ export default function Trades({ advice }: { advice: boolean }) {
 
   const { ideas, deadline, deadlinePassed } = data;
   return (
-    <Card index={7} title={TITLE} note={`${ideas.length} IDEA${ideas.length === 1 ? "" : "S"}`} area="trades">
+    <Card title={TITLE} note={`${ideas.length} IDEA${ideas.length === 1 ? "" : "S"}`} area="trades">
       {/* After the deadline, keep the ideas (useful to learn from, and for
           next season) but say clearly that they can't be made. */}
       {deadlinePassed && deadline && (

@@ -74,14 +74,14 @@ export default function Waivers({ advice }: { advice: boolean }) {
 
   if (error && !data) {
     return (
-      <Card index={6} title={TITLE} area="waivers">
+      <Card title={TITLE} area="waivers">
         <p className="muted">Couldn't load the waiver wire: {error}</p>
       </Card>
     );
   }
   if (!data) {
     return (
-      <Card index={6} title={TITLE} area="waivers">
+      <Card title={TITLE} area="waivers">
         <p className="muted">Scanning free agents...</p>
       </Card>
     );
@@ -92,7 +92,7 @@ export default function Waivers({ advice }: { advice: boolean }) {
   // free-agent request failed at the last refresh).
   if (freeAgents.length === 0) {
     return (
-      <Card index={6} title={TITLE} area="waivers">
+      <Card title={TITLE} area="waivers">
         <p className="muted">No free agents stored. Press REFRESH at the top.</p>
       </Card>
     );
@@ -110,7 +110,7 @@ export default function Waivers({ advice }: { advice: boolean }) {
     : `${freeAgents.length} AVAILABLE`;
 
   return (
-    <Card index={6} title={TITLE} note={note} area="waivers">
+    <Card title={TITLE} note={note} area="waivers">
       {/* Part 1: advice, only when the switch is ON. */}
       {advice && (
         <>

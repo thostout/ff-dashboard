@@ -4,7 +4,7 @@ A tool for managing an ESPN fantasy football team: live scoreboard, roster
 conflict checks, waiver/trade suggestions, and a news layer — built to
 practice the full lifecycle of a real web app, not just the happy path.
 
-**Status:** In progress — Step 9 complete (free player news: recent ESPN and RotoWire headlines for your roster). Next: Step 10 (deploy).
+**Status:** In progress — Step 10 complete (redesign: three tabs, This week / My team / Moves, and a softer look). Next: Step 11 (deploy).
 
 ## Stack
 
@@ -41,7 +41,18 @@ Built to deliberately practice, in order:
 - [x] **7.5** — Crowd signal: Sleeper's public trending adds/drops as a second opinion
 - [x] **8** — Trade finder (win-win 1-for-1, 1-for-2, 2-for-1 ideas; trade deadline shown)
 - [x] **9** — News layer: free ESPN news feed, headlines + links for your roster (no paid APIs)
-- [ ] **10** — Deploy
+- [x] **10** — Redesign: three tabs (This week / My team / Moves), sections on soft surfaces with real gaps, collapsed league, one-line empty states
+- [ ] **11** — Deploy
+
+## Page layout (Step 10)
+
+Three tabs (your choice is remembered; arrow keys switch tabs):
+
+- **This week** (default): fix before kickoff, your matchup, key news (only injured or flagged players, with "All news →"), and the league (standings and other games, folded into one line until you open it). The tab shows a count of lineup issues, red when a starter won't play, so you notice from any tab.
+- **My team**: upcoming byes, your roster, all player news.
+- **Moves**: waiver wire and trade ideas.
+
+Empty sections (e.g. no bye conflicts) shrink to one line. Look: the same editorial type, monospace numbers, paper-and-ink colors and red-only-for-must-fix, with each section on its own slightly lighter surface (8px corners, no borders) and real gaps between them; soft fills only on the active tab, the issue count and status markers.
 
 ## How players are valued (Step 6)
 
@@ -66,20 +77,21 @@ The dashboard only **suggests**. It never makes moves on ESPN; you decide. The *
 ```
 .
 ├── web/src/
-│   ├── App.tsx              # header + grid of cards; fetches /api/matchup once for two cards
+│   ├── App.tsx              # header, the three tabs (accessible tablist), each tab's cards; shared fetches (matchup, lineup check, news)
+│   ├── tabs.ts              # which tab is showing: saved in the browser, default THIS WEEK
 │   ├── RefreshButton.tsx    # REFRESH in the header: pulls new ESPN data, then reloads every card
-│   ├── index.css            # all styles: light/dark colors, hairline grid, sections, markers, phone rules
+│   ├── index.css            # all styles: light/dark colors, tabs, one grid per tab, card surfaces, markers, phone rules
 │   ├── theme.ts             # LIGHT / DARK switch: saves your choice, else follows the system setting
 │   ├── advice.ts            # ADVICE ON / OFF switch: saved in the browser, default on
 │   ├── useApi.ts            # shared fetch hook: loading/error/polling, reloads after REFRESH (API_BASE lives here)
-│   ├── Card.tsx             # <Card> (numbered section) and <Badge> ([BYE]/[Q] marker) building blocks
+│   ├── Card.tsx             # <Card> (numbered section, or one-line `compact`) and <Badge> (BYE/Q marker) building blocks
 │   ├── LineupCheck.tsx      # "Fix before kickoff": bye/OUT (red) and Q/D (amber) starters, plus start/sit swaps
 │   ├── Waivers.tsx          # "Waiver wire": suggested add/drops + best available, filterable by position
 │   ├── Trades.tsx           # "Trade ideas": win-win trades with other teams, deadline note
-│   ├── News.tsx             # "Player news": newest headline per player, the rest folded away
+│   ├── News.tsx             # "Key news" (injured players, This week) / "Player news" (all, My team)
 │   ├── Matchup.tsx          # your live score with progress-to-projection bars
-│   ├── LeagueScores.tsx     # "Around the league": every other game this week
-│   ├── StandingsStrip.tsx   # league table strip under the header: rank, record, points, playoff cutoff
+│   ├── LeagueScores.tsx     # "League": your rank on one line; standings + other games fold out
+│   ├── StandingsStrip.tsx   # league table strip (inside the League card): rank, record, points, playoff cutoff
 │   ├── useDragScroll.ts     # click-and-drag sideways scrolling for the standings strip (scrollbar hidden)
 │   ├── ByeAlerts.tsx        # upcoming bye-week warnings (from /api/byes)
 │   ├── Roster.tsx           # roster grouped Starters / Bench / IR, with PPG / VALUE / RANK (from /api/roster)

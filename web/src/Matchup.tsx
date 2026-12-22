@@ -52,7 +52,7 @@ export default function Matchup({ state }: { state: ApiState<MatchupResponse> })
   // Nothing loaded yet: either still loading, or the very first request failed.
   if (data === undefined) {
     return (
-      <Card index={2} title={TITLE} area="matchup">
+      <Card title={TITLE} area="matchup">
         <p className="muted">{error ? `Couldn't load matchup: ${error}` : "Loading matchup..."}</p>
       </Card>
     );
@@ -71,7 +71,7 @@ export default function Matchup({ state }: { state: ApiState<MatchupResponse> })
   // Empty state: no game this week.
   if (m === null) {
     return (
-      <Card index={2} title={TITLE} area="matchup">
+      <Card title={TITLE} area="matchup">
         <p>No matchup this week. Playoff schedule may not be set.</p>
         {footer}
       </Card>
@@ -86,7 +86,6 @@ export default function Matchup({ state }: { state: ApiState<MatchupResponse> })
 
   return (
     <Card
-      index={2}
       title={TITLE}
       area="matchup"
       note={
