@@ -3,12 +3,14 @@
 // with any injury badge, NFL team, this week's game, bye week, and (Step 6)
 // expected points per game, value over replacement, and position rank.
 // Players whose NFL team is on bye THIS week are shown in red.
+// Step 7.5: a small "▼ 146k" after the name when people on Sleeper are
+// dropping one of your players: an early warning, not advice.
 // It handles all FOUR states a data-driven page can be in:
 // loading, error, empty, and success.
 import type { RosterResponse, RosterRow, Slot } from "./types";
 import { useApi } from "./useApi";
 import { Badge, Card } from "./Card";
-import { formatKickoff, formatOpponent, formatVor, labelTone, statusBadge } from "./format";
+import { formatKickoff, formatOpponent, formatVor, labelTone, statusBadge, trend } from "./format";
 
 const TITLE = "My roster";
 
@@ -36,6 +38,7 @@ function PlayerRow({ p, currentWeek }: { p: RosterRow; currentWeek: number | nul
   const onByeNow = currentWeek !== null && p.byeWeek === currentWeek;
   const injury = statusBadge(p.injuryStatus); // "Q", "OUT", ... or null if healthy
   const v = p.value ?? null; // { ppg, vor, posRank } or null
+  const t = trend(p.adds, p.drops); // only the "down" direction is shown here
   return (
     // className adds the red "on-bye" style only when it applies.
     // (In JSX it's `className`, not `class`, because `class` is a reserved
@@ -46,6 +49,12 @@ function PlayerRow({ p, currentWeek }: { p: RosterRow; currentWeek: number | nul
         <strong>{p.name}</strong> {onByeNow && <Badge tone="danger">BYE</Badge>}{" "}
         {/* `injury && <Badge>` renders nothing when injury is null. */}
         {injury && <Badge tone={labelTone(injury)}>{injury}</Badge>}
+        {t?.dir === "down" && (
+          <span className="trend-down mono small" title="Sleeper users dropped him this many times in the last 24 hours">
+            {" "}
+            {t.text}
+          </span>
+        )}
       </td>
       {/* "FA" = free agent: released, not on any NFL team */}
       <td className="mono">{p.nflTeam ?? "FA"}</td>

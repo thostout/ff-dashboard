@@ -36,7 +36,7 @@ const EPSILON = 1e-9;
 // The few fields we need from each list. Pick<> = "only these fields", so
 // tests can build small fake players (same trick as in valuation.ts).
 type MyPlayer = Pick<RosterRow, "playerId" | "name" | "position" | "slot">;
-type FreeAgent = Pick<FreeAgentRow, "playerId" | "name" | "position" | "status" | "waiverDate">;
+type FreeAgent = Pick<FreeAgentRow, "playerId" | "name" | "position" | "status" | "waiverDate" | "adds">;
 // From valuation.ts's valuePlayers: expected ppg and value over replacement.
 type Values = Map<number, { ppg: number; vor: number }>;
 
@@ -44,7 +44,8 @@ type Values = Map<number, { ppg: number; vor: number }>;
 export type MoveSide = { playerId: number; name: string; position: string; ppg: number; vor: number };
 // One suggestion: add `add`, drop `drop`, your lineup gains `gain` ppg.
 export type WaiverMove = {
-  add: MoveSide & { status: FreeAgentRow["status"]; waiverDate: string | null };
+  // adds (Step 7.5): Sleeper adds in the last 24h, null = not trending.
+  add: MoveSide & { status: FreeAgentRow["status"]; waiverDate: string | null; adds: number | null };
   drop: MoveSide;
   gain: number;
 };
@@ -67,11 +68,16 @@ type Candidate = { add: WaiverMove["add"]; drop: MoveSide; gain: number };
 // Is candidate `a` a better suggestion than `b`? Biggest gain wins. When
 // gains tie (very common: dropping ANY bench player costs your lineup 0),
 // prefer to drop your LEAST valuable player (lowest VOR, so you keep trade
-// chips and bye-week depth), then to add the MORE valuable free agent, then
-// lowest ids, so the answer never depends on list order.
+// chips and bye-week depth), then (Step 7.5) to add the player the crowd is
+// adding more, then the MORE valuable free agent, then lowest ids, so the
+// answer never depends on list order. The crowd only ever breaks ties: it
+// can't create a suggestion that doesn't clear MIN_GAIN on its own.
 function isBetter(a: Candidate, b: Candidate): boolean {
   if (Math.abs(a.gain - b.gain) > EPSILON) return a.gain > b.gain;
   if (a.drop.vor !== b.drop.vor) return a.drop.vor < b.drop.vor;
+  const aAdds = a.add.adds ?? 0; // not trending counts as 0 adds
+  const bAdds = b.add.adds ?? 0;
+  if (aAdds !== bAdds) return aAdds > bAdds;
   if (a.add.vor !== b.add.vor) return a.add.vor > b.add.vor;
   if (a.add.playerId !== b.add.playerId) return a.add.playerId < b.add.playerId;
   return a.drop.playerId < b.drop.playerId;
@@ -102,7 +108,7 @@ export function suggestMoves(
   const pool: WaiverMove["add"][] = [];
   for (const f of freeAgents) {
     const side = toSide(f);
-    if (side) pool.push({ ...side, status: f.status, waiverDate: f.waiverDate });
+    if (side) pool.push({ ...side, status: f.status, waiverDate: f.waiverDate, adds: f.adds });
   }
 
   const moves: WaiverMove[] = [];

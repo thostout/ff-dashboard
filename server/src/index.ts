@@ -6,7 +6,7 @@ import { fetchMatchup } from "./espn.js";
 import { extractMatchup, extractLeagueScoreboard } from "./matchup.js";
 import { extractStandings } from "./standings.js";
 import { openDb } from "./db.js";
-import { getFreeAgents, getLastRefresh, getMyRoster, getValuationInputs } from "./store.js";
+import { getFreeAgents, getLastRefresh, getMyRoster, getTrendingUpdatedAt, getValuationInputs } from "./store.js";
 import { valuePlayers } from "./valuation.js";
 import { refreshFromEspn } from "./refreshData.js";
 import { suggestMoves } from "./waivers.js";
@@ -185,6 +185,9 @@ app.get("/api/waivers", (_req, res) => {
         return { ...f, value: v ? { ppg: v.ppg, vor: v.vor, posRank: v.posRank } : null };
       }),
       suggestions: suggestMoves(loaded.roster, freeAgents, values, inputs.lineupSlots),
+      // Step 7.5: false = the last refresh couldn't reach Sleeper, so the
+      // page says "trend data unavailable" instead of showing no trends.
+      trendingAvailable: getTrendingUpdatedAt(db) !== null,
       lastRefreshed: loaded.last.finishedAt,
     });
   } catch (err) {

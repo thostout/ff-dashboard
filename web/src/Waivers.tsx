@@ -2,18 +2,31 @@
 // Two parts:
 //   1. Suggested moves: "ADD x / DROP y, +1.6 per game". Only shown when
 //      the ADVICE switch is ON. (The server works them out either way.)
-//   2. Free agents: the best available players, filterable by position.
-//      Always shown: it's information, not advice.
+//   2. Free agents: the best available players, filterable by position and
+//      sortable by VALUE or (Step 7.5) TRENDING, i.e. what people on Sleeper
+//      are adding today. Always shown: it's information, not advice.
 // Handles all four states: loading, error, empty, and success.
 import { useState } from "react";
 import type { FreeAgent, WaiverMove, WaiversResponse } from "./types";
 import { useApi } from "./useApi";
 import { Badge, Card } from "./Card";
-import { formatVor, formatWeekday, labelTone, statusBadge } from "./format";
+import { formatCount, formatVor, formatWeekday, labelTone, statusBadge, trend } from "./format";
 
 const TITLE = "Waiver wire";
 const SHOWN = 15; // rows in the free-agent table
 const FILTERS = ["ALL", "QB", "RB", "WR", "TE", "K", "D/ST"];
+const SORTS = ["VALUE", "TRENDING"] as const;
+type Sort = (typeof SORTS)[number]; // "VALUE" | "TRENDING"
+
+// Net crowd movement: adds minus drops (Sleeper, last 24h). For sorting.
+const net = (f: FreeAgent) => (f.adds ?? 0) - (f.drops ?? 0);
+
+// "▲ 402k" / "▼ 12k" / "·" (no trend data), styled by direction.
+function TrendCell({ adds, drops }: { adds: number | null; drops: number | null }) {
+  const t = trend(adds, drops);
+  if (t === null) return <span className="muted">·</span>;
+  return <span className={`trend-${t.dir}`}>{t.text}</span>;
+}
 
 // "FA" (add any time) or "W·WED" (on waivers: a claim, clears Wednesday).
 function availability(status: FreeAgent["status"], waiverDate: string | null): string {
@@ -31,6 +44,13 @@ function MoveRow({ m }: { m: WaiverMove }) {
           <span className="muted mono">
             {m.add.position} · {m.add.ppg.toFixed(1)}/G · {availability(m.add.status, m.add.waiverDate)}
           </span>
+          {/* Step 7.5: the crowd agrees? Shown only if he's being added. */}
+          {m.add.adds !== null && m.add.adds > 0 && (
+            <span className="trend-up mono small" title="Sleeper adds in the last 24 hours">
+              {" "}
+              ▲ {formatCount(m.add.adds)}
+            </span>
+          )}
         </span>
         {/* The headline number: how much your best lineup improves. */}
         <strong className="mono">+{m.gain.toFixed(1)}/G</strong>
@@ -50,6 +70,7 @@ export default function Waivers({ advice }: { advice: boolean }) {
   // Which position the table shows. useState = a variable React remembers
   // between renders; changing it re-draws the card.
   const [filter, setFilter] = useState("ALL");
+  const [sort, setSort] = useState<Sort>("VALUE");
 
   if (error && !data) {
     return (
@@ -66,7 +87,7 @@ export default function Waivers({ advice }: { advice: boolean }) {
     );
   }
 
-  const { freeAgents, suggestions } = data;
+  const { freeAgents, suggestions, trendingAvailable } = data;
   // Empty state: nothing stored (never refreshed since Step 7, or the
   // free-agent request failed at the last refresh).
   if (freeAgents.length === 0) {
@@ -78,7 +99,12 @@ export default function Waivers({ advice }: { advice: boolean }) {
   }
 
   // The server already sorted best value first, so filtering keeps that order.
-  const shown = freeAgents.filter((f) => filter === "ALL" || f.position === filter).slice(0, SHOWN);
+  // TRENDING re-sorts by crowd adds; JS's sort is stable, so equal trends
+  // stay in value order. [...x] copies first: sort() changes the list in
+  // place (like Python's list.sort()), and we mustn't change React's data.
+  const filtered = freeAgents.filter((f) => filter === "ALL" || f.position === filter);
+  const ordered = sort === "TRENDING" ? [...filtered].sort((a, b) => net(b) - net(a)) : filtered;
+  const shown = ordered.slice(0, SHOWN);
   const note = advice
     ? `${suggestions.length} MOVE${suggestions.length === 1 ? "" : "S"}`
     : `${freeAgents.length} AVAILABLE`;
@@ -123,7 +149,23 @@ export default function Waivers({ advice }: { advice: boolean }) {
             </button>
           ))}
         </span>
+        <span className="text-switch" role="group" aria-label="Sort by">
+          {SORTS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              className={s === sort ? "active" : undefined}
+              aria-pressed={s === sort}
+              onClick={() => setSort(s)}
+            >
+              {s}
+            </button>
+          ))}
+        </span>
       </div>
+      {!trendingAvailable && (
+        <p className="muted small">Trend data unavailable (Sleeper didn't answer). ESPN data is current.</p>
+      )}
       {shown.length === 0 ? (
         <p className="muted">No free agents at {filter}.</p>
       ) : (
@@ -137,6 +179,7 @@ export default function Waivers({ advice }: { advice: boolean }) {
                 <th className="hide-narrow num" title="% of ESPN leagues that roster him">Own%</th>
                 <th className="hide-narrow num" title="Expected fantasy points per game">PPG</th>
                 <th className="num" title="Points per game above a free replacement at the same position">Value</th>
+                <th className="num" title="Sleeper users adding (▲) or dropping (▼) him, last 24 hours">Trend</th>
                 <th className="num" title="FA = add now; W = waiver claim, clears that day">Avail</th>
               </tr>
             </thead>
@@ -156,6 +199,9 @@ export default function Waivers({ advice }: { advice: boolean }) {
                     </td>
                     <td className="hide-narrow mono num">{v ? v.ppg.toFixed(1) : "—"}</td>
                     <td className={`mono num${v && v.vor > 0 ? "" : " muted"}`}>{v ? formatVor(v.vor) : "—"}</td>
+                    <td className="mono num">
+                      <TrendCell adds={f.adds} drops={f.drops} />
+                    </td>
                     <td className="muted mono num">{availability(f.status, f.waiverDate)}</td>
                   </tr>
                 );

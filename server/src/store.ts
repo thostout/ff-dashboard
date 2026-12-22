@@ -6,6 +6,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { FreeAgentList, League, LineupSlotCount } from "./league.js";
 import type { ProTeam, ProGame } from "./proTeams.js";
+import type { SleeperPlayer, TrendingRow } from "./sleeperMatch.js";
 
 // Everything one `npm run refresh` saves, bundled into one object so callers
 // name each part (Python analogy: keyword arguments) instead of relying on
@@ -17,6 +18,9 @@ export type Snapshot = {
   // Step 7. Optional: if ESPN's free-agent request failed, the refresh still
   // saves everything else and simply stores no free agents.
   freeAgents?: FreeAgentList;
+  // Step 7.5. Optional too: undefined = Sleeper couldn't be reached, which is
+  // different from [] = Sleeper answered but nobody we know is trending.
+  trending?: TrendingRow[];
 };
 
 // Where a player sits on your fantasy roster.
@@ -51,6 +55,9 @@ export type RosterRow = {
   // Step 7 (start/sit advice):
   lineupSlotId: number | null; // ESPN's exact slot: 0 QB, 2 RB, 4 WR, 23 FLEX, 20 bench...
   weekProjected: number | null; // ESPN's projected points THIS week (null = unknown)
+  // Step 7.5: Sleeper adds/drops in the last 24h. null = not trending (or no data).
+  adds: number | null;
+  drops: number | null;
 };
 
 // Runs `fn` inside a TRANSACTION: either ALL of its writes are saved, or
@@ -101,6 +108,7 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
   const insertFreeAgent = db.prepare(
     "INSERT INTO free_agents (player_id, status, waiver_date, percent_owned) VALUES (?, ?, ?, ?)",
   );
+  const insertTrending = db.prepare("INSERT INTO trending (player_id, adds, drops) VALUES (?, ?, ?)");
 
   inTransaction(db, () => {
     // Full replace: wipe the old snapshot, insert the new one.
@@ -108,7 +116,7 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
     // other rows first (roster_slots -> players/teams, pro_games -> pro_teams).
     // (player_stats points at players too, so it goes before players.)
     db.exec(
-      "DELETE FROM roster_slots; DELETE FROM free_agents; DELETE FROM player_stats; DELETE FROM players; DELETE FROM teams;" +
+      "DELETE FROM trending; DELETE FROM roster_slots; DELETE FROM free_agents; DELETE FROM player_stats; DELETE FROM players; DELETE FROM teams;" +
         " DELETE FROM pro_games; DELETE FROM pro_teams; DELETE FROM lineup_slots;",
     );
 
@@ -146,6 +154,21 @@ export function saveLeague(db: DatabaseSync, snapshot: Snapshot, startedAt: Date
       }
     }
     for (const f of available) insertFreeAgent.run(f.playerId, f.status, f.waiverDate, f.percentOwned);
+
+    // Step 7.5: trending, last, because it points at players. Only players we
+    // actually stored above (the matcher saw the free-agent list before the
+    // "roster wins" filter, so this re-checks rather than trusting it).
+    if (snapshot.trending !== undefined) {
+      const stored = new Set([...rostered, ...keep]); // Python: rostered | keep
+      for (const t of snapshot.trending) {
+        if (stored.has(t.playerId)) insertTrending.run(t.playerId, t.adds, t.drops);
+      }
+      setMeta(db, "trending_updated_at", new Date().toISOString());
+    } else {
+      // Sleeper failed this time: forget the old timestamp, so the page can
+      // say "trend data unavailable" instead of pretending it's current.
+      db.prepare("DELETE FROM meta WHERE key = ?").run("trending_updated_at");
+    }
 
     db.prepare(
       "INSERT INTO refreshes (started_at, finished_at, ok, scoring_period) VALUES (?, ?, 1, ?)",
@@ -205,10 +228,13 @@ export function getMyRoster(db: DatabaseSync, teamId: number, week: number | nul
               opp.abbrev  AS opponent,
               g.is_home,
               g.kickoff,
-              s.week_projected
+              s.week_projected,
+              tr.adds,
+              tr.drops
          FROM roster_slots
          JOIN players                ON players.id = roster_slots.player_id
          LEFT JOIN player_stats AS s ON s.player_id = players.id
+         LEFT JOIN trending AS tr    ON tr.player_id = players.id
          LEFT JOIN pro_teams AS pt   ON pt.id = players.pro_team_id
          LEFT JOIN pro_games AS g    ON g.pro_team_id = players.pro_team_id AND g.week = ?
          LEFT JOIN pro_teams AS opp  ON opp.id = g.opponent_id
@@ -231,6 +257,8 @@ export function getMyRoster(db: DatabaseSync, teamId: number, week: number | nul
     kickoff: typeof r.kickoff === "string" ? r.kickoff : null,
     lineupSlotId: num(r.lineup_slot_id),
     weekProjected: num(r.week_projected),
+    adds: num(r.adds),
+    drops: num(r.drops),
   }));
 
   // Group by slot. JS's sort is "stable": rows that tie keep their A-Z order
@@ -317,6 +345,8 @@ export type FreeAgentRow = {
   status: "FREEAGENT" | "WAIVERS";
   waiverDate: string | null; // ISO time waivers clear (WAIVERS only)
   percentOwned: number | null;
+  adds: number | null; // Step 7.5, same as RosterRow
+  drops: number | null;
 };
 
 // Every stored free agent, most-owned first (ESPN's own popularity order).
@@ -332,10 +362,13 @@ export function getFreeAgents(db: DatabaseSync): FreeAgentRow[] {
               pt.bye_week,
               f.status,
               f.waiver_date,
-              f.percent_owned
+              f.percent_owned,
+              tr.adds,
+              tr.drops
          FROM free_agents AS f
          JOIN players              ON players.id = f.player_id
          LEFT JOIN pro_teams AS pt ON pt.id = players.pro_team_id
+         LEFT JOIN trending AS tr  ON tr.player_id = players.id
         ORDER BY f.percent_owned DESC, players.id`,
     )
     .all();
@@ -351,5 +384,59 @@ export function getFreeAgents(db: DatabaseSync): FreeAgentRow[] {
     status: r.status === "FREEAGENT" ? "FREEAGENT" : "WAIVERS",
     waiverDate: typeof r.waiver_date === "string" ? r.waiver_date : null,
     percentOwned: num(r.percent_owned),
+    adds: num(r.adds),
+    drops: num(r.drops),
   }));
+}
+
+// --- Sleeper cache and the meta table (Step 7.5) -------------------------------
+
+// Write one fact to the meta table. "INSERT ... ON CONFLICT DO UPDATE" is an
+// "upsert": insert the key, or overwrite its value if the key already exists.
+// (Python analogy: meta[key] = value.)
+function setMeta(db: DatabaseSync, key: string, value: string): void {
+  db.prepare(
+    "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  ).run(key, value);
+}
+
+// Read one fact, or null if it isn't there. (Python: meta.get(key).)
+function getMeta(db: DatabaseSync, key: string): string | null {
+  const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(key);
+  return row === undefined ? null : String(row.value);
+}
+
+// When trends last updated OK, or null if the latest refresh couldn't reach
+// Sleeper (or there has never been one).
+export function getTrendingUpdatedAt(db: DatabaseSync): string | null {
+  return getMeta(db, "trending_updated_at");
+}
+
+// The cached Sleeper player list and when it was downloaded.
+// fetchedAt null = never downloaded, so refreshData.ts must download it.
+export function getSleeperCache(db: DatabaseSync): { players: SleeperPlayer[]; fetchedAt: string | null } {
+  const rows = db.prepare("SELECT sleeper_id, name_key, position, team FROM sleeper_players").all();
+  return {
+    players: rows.map((r) => ({
+      sleeperId: String(r.sleeper_id),
+      nameKey: String(r.name_key),
+      position: String(r.position),
+      team: typeof r.team === "string" ? r.team : null,
+    })),
+    fetchedAt: getMeta(db, "sleeper_players_fetched_at"),
+  };
+}
+
+// Replace the cached Sleeper player list. Its own transaction, separate from
+// saveLeague: the cache doesn't depend on ESPN data, so a failed ESPN refresh
+// shouldn't throw away a good 14 MB download.
+export function saveSleeperCache(db: DatabaseSync, players: SleeperPlayer[], fetchedAt: Date): void {
+  const insert = db.prepare(
+    "INSERT INTO sleeper_players (sleeper_id, name_key, position, team) VALUES (?, ?, ?, ?)",
+  );
+  inTransaction(db, () => {
+    db.exec("DELETE FROM sleeper_players");
+    for (const p of players) insert.run(p.sleeperId, p.nameKey, p.position, p.team);
+    setMeta(db, "sleeper_players_fetched_at", fetchedAt.toISOString());
+  });
 }

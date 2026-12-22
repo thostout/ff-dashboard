@@ -11,6 +11,8 @@
 //   pro_teams    one row per real NFL team, with its bye week
 //   pro_games    one row per NFL team per week: opponent + kickoff time
 //   refreshes    a log of every `npm run refresh`, success or failure
+//   (Steps 6-7.5 add player_stats, lineup_slots, free_agents, trending,
+//    sleeper_players and meta; each is explained where it's created.)
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -99,6 +101,37 @@ const SCHEMA = `
     status        TEXT NOT NULL,   -- "FREEAGENT" (add now) or "WAIVERS" (claim, clears later)
     waiver_date   TEXT,            -- ISO time waivers clear, NULL for free agents
     percent_owned REAL             -- % of ESPN leagues that roster him
+  );
+
+  -- Step 7.5: the crowd signal. How many people on Sleeper (another fantasy
+  -- site) added / dropped each player in the last 24 hours. Keyed by OUR
+  -- (ESPN) player id: sleeperMatch.ts already translated Sleeper's ids.
+  -- Rebuilt on every refresh, like free_agents.
+  CREATE TABLE IF NOT EXISTS trending (
+    player_id INTEGER PRIMARY KEY REFERENCES players(id),
+    adds      INTEGER NOT NULL,  -- 0 = not on the top-adds list
+    drops     INTEGER NOT NULL   -- 0 = not on the top-drops list
+  );
+
+  -- Step 7.5: our cached copy of Sleeper's player list, slimmed down to what
+  -- matching needs. Sleeper's full list is 14 MB and they ask apps to fetch it
+  -- at most once a day, so refreshData.ts reuses this copy for 24 hours.
+  -- Deliberately NOT linked to players: it's Sleeper's data, kept separately.
+  CREATE TABLE IF NOT EXISTS sleeper_players (
+    sleeper_id TEXT PRIMARY KEY,  -- "12472", or "GB" for a defense
+    name_key   TEXT NOT NULL,     -- cleaned name, e.g. "raheim sanders"
+    position   TEXT NOT NULL,     -- ESPN spelling: "RB", "D/ST", ...
+    team       TEXT               -- ESPN spelling: "CLE", "WSH"; NULL = no team
+  );
+
+  -- Step 7.5: a tiny key -> value store for single facts that don't deserve a
+  -- whole table. (Python analogy: a dict saved to disk.) Keys used:
+  --   sleeper_players_fetched_at  when sleeper_players was last downloaded
+  --   trending_updated_at         when trending last updated OK (missing = the
+  --                               last refresh couldn't reach Sleeper)
+  CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS refreshes (

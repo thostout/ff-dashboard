@@ -51,6 +51,23 @@ export function formatVor(vor: number): string {
   return (r > 0 ? "+" : "") + r.toFixed(1); // toFixed(1) = Python's f"{r:.1f}"
 }
 
+// Step 7.5: a big count, short: 402008 -> "402k", 9500 -> "9.5k", 850 -> "850".
+export function formatCount(n: number): string {
+  if (n >= 100_000) return `${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
+// Step 7.5: which way the crowd is moving on a player, or null if nowhere.
+// Uses whichever list he's higher on: "▲ 402k" (being added) or "▼ 12k"
+// (being dropped). `dir` lets the page style the two differently.
+export function trend(adds: number | null, drops: number | null): { dir: "up" | "down"; text: string } | null {
+  const a = adds ?? 0;
+  const d = drops ?? 0;
+  if (a === 0 && d === 0) return null;
+  return a >= d ? { dir: "up", text: `▲ ${formatCount(a)}` } : { dir: "down", text: `▼ ${formatCount(d)}` };
+}
+
 // "Wed" from an ISO time: the day a waiver claim clears, in your time zone.
 export function formatWeekday(iso: string): string {
   return new Date(iso).toLocaleDateString([], { weekday: "short" });

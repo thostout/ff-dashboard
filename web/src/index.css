@@ -325,6 +325,18 @@ code {
   font-weight: 400;
 }
 
+/* Step 7.5: crowd trend markers. Ink for "being added", muted for
+   "being dropped": no new color, red stays reserved for must-fix. */
+.trend-up {
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.trend-down {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 /* --- 7. Matchup scoreboard -------------------------------------------- */
 .team-line + .team-line {
   margin-top: 14px; /* space BETWEEN the two teams only */
