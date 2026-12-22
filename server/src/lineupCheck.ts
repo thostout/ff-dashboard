@@ -52,6 +52,15 @@ export function isLocked(p: Pick<RosterRow, "kickoff">, now: Date): boolean {
   return p.kickoff !== null && new Date(p.kickoff).getTime() <= now.getTime();
 }
 
+// Might this player not play? True for Q, D and any unknown unhealthy
+// status; false when healthy (or no status) and for OUT/IR/SUSP, which are
+// "won't play" (their projection is already 0). The same rule problemFor()
+// uses below. Exported for lineupAdvice.ts, so a questionable START
+// suggestion is shown as conditional.
+export function mightNotPlay(status: string | null): boolean {
+  return status !== null && !HEALTHY.has(status) && !WONT_PLAY.has(status);
+}
+
 // Why (if at all) this player won't or might not play this week.
 // Returns null when they're good to go. Used for starters AND for checking
 // whether a bench player could replace one.

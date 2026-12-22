@@ -2,6 +2,7 @@
 // Every test passes its own `now`, so results never depend on the clock.
 import { describe, it, expect } from "vitest";
 import { suggestSwaps } from "./lineupAdvice.js";
+import { mightNotPlay } from "./lineupCheck.js";
 
 // Saturday before a Sunday 1 PM Eastern kickoff.
 const SATURDAY = new Date("2026-12-12T15:00:00Z");
@@ -77,5 +78,64 @@ describe("suggestSwaps", () => {
   it("returns [] for an empty roster or an already-best lineup", () => {
     expect(run([])).toEqual([]);
     expect(run([p("QB", 0, 25), p("QB", 20, 20)])).toEqual([]);
+  });
+});
+
+// --- Questionable START players (conditional advice + healthy fallback) ----------
+describe("suggestSwaps with questionable players", () => {
+  it("marks a swap that starts a Q player as uncertain; healthy starts aren't", () => {
+    const [q] = suggestSwaps([p("RB", 2, 7.3), p("RB", 20, 15.7, { injuryStatus: "QUESTIONABLE" })], SATURDAY);
+    expect(q.uncertain).toBe(true);
+    const [ok] = suggestSwaps([p("RB", 2, 7.3), p("RB", 20, 15.7)], SATURDAY);
+    expect(ok.uncertain).toBe(false);
+    expect(ok.fallback).toBeNull();
+  });
+
+  it("offers the healthy bench player the Q player was hiding as a fallback", () => {
+    // Like the real page: Q RB 15.7 beats the starter (7.3) by 8.4, but a
+    // healthy RB 10 would also be an upgrade (+2.7) if the Q player sits.
+    const sit = p("RB", 2, 7.3);
+    const qStart = p("RB", 20, 15.7, { injuryStatus: "QUESTIONABLE" });
+    const healthy = p("RB", 20, 10);
+    const [swap] = suggestSwaps([sit, qStart, healthy], SATURDAY);
+    expect([swap.start.playerId, swap.sit.playerId, swap.gain]).toEqual([qStart.playerId, sit.playerId, 15.7 - 7.3]);
+    expect(swap.fallback?.start.playerId).toBe(healthy.playerId);
+    expect(swap.fallback?.gain).toBeCloseTo(2.7);
+  });
+
+  it("no fallback when the healthy option isn't a 1+ point upgrade, or is also questionable", () => {
+    const tooSmall = suggestSwaps([p("RB", 2, 7.3), p("RB", 20, 15.7, { injuryStatus: "QUESTIONABLE" }), p("RB", 20, 8)], SATURDAY);
+    expect(tooSmall[0].fallback).toBeNull(); // 8 - 7.3 = 0.7
+    const alsoQ = suggestSwaps(
+      [p("RB", 2, 7.3), p("RB", 20, 15.7, { injuryStatus: "QUESTIONABLE" }), p("RB", 20, 12, { injuryStatus: "DOUBTFUL" })],
+      SATURDAY,
+    );
+    expect(alsoQ[0].fallback).toBeNull(); // a D player is no safer
+  });
+
+  it("never offers a fallback who is already starting in another swap", () => {
+    // Bench WR 14 is the best move for the WR slot, so he can't also be the
+    // RB slot's FLEX-style fallback. (FLEX 23 takes RB/WR/TE.)
+    const flexSit = p("RB", 23, 5);
+    const wrSit = p("WR", 4, 6);
+    const qRb = p("RB", 20, 16, { injuryStatus: "QUESTIONABLE" });
+    const wr = p("WR", 20, 14);
+    const swaps = suggestSwaps([flexSit, wrSit, qRb, wr], SATURDAY);
+    const flexSwap = swaps.find((s) => s.sit.playerId === flexSit.playerId);
+    expect(flexSwap?.start.playerId).toBe(qRb.playerId);
+    expect(swaps.some((s) => s.start.playerId === wr.playerId)).toBe(true); // WR 14 is used...
+    expect(flexSwap?.fallback).toBeNull(); // ...so not offered again
+  });
+});
+
+describe("mightNotPlay", () => {
+  it("Q, D and unknown statuses might not play; healthy and OUT/IR are not 'maybe'", () => {
+    expect(mightNotPlay("QUESTIONABLE")).toBe(true);
+    expect(mightNotPlay("DOUBTFUL")).toBe(true);
+    expect(mightNotPlay("SOMETHING_NEW")).toBe(true); // unknown = cautious
+    expect(mightNotPlay("ACTIVE")).toBe(false);
+    expect(mightNotPlay(null)).toBe(false);
+    expect(mightNotPlay("OUT")).toBe(false); // won't play: projection is 0 anyway
+    expect(mightNotPlay("INJURY_RESERVE")).toBe(false);
   });
 });

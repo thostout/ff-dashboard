@@ -17,26 +17,53 @@ const TITLE = "Fix before kickoff";
 
 // One swap: "START Cairo Santos K 9.5 / SIT Harrison Butker K 0.0  +9.5".
 // Projections are for THIS week only (not the rest-of-season value).
+// The gain sits in its own column at the top right (CSS grid, .swap), so on
+// a phone it stays attached to the swap instead of dropping between lines.
+// If the START player is questionable (s.uncertain), the advice is
+// conditional: "only if he's cleared to play", decided by his kickoff, plus
+// a healthy plan B when the server found one (s.fallback).
 function SwapRow({ s }: { s: LineupSwap }) {
-  const injury = statusBadge(s.start.injuryStatus); // e.g. Q: still worth a news check
+  const injury = statusBadge(s.start.injuryStatus); // e.g. Q
   return (
-    <li className="row row-stack">
-      <div className="row-line">
-        <span>
+    <li className="row swap">
+      <div className="swap-lines">
+        <div>
           <Badge tone="ok">START</Badge> <strong>{s.start.name}</strong>{" "}
           {injury && <Badge tone={labelTone(injury)}>{injury}</Badge>}{" "}
-          <span className="muted mono">
+          <span className="muted mono nowrap">
             {s.start.position} · {s.start.weekProjected?.toFixed(1)} PROJ
           </span>
-        </span>
-        <strong className="mono">+{s.gain.toFixed(1)}</strong>
+        </div>
+        <div>
+          <Badge tone="muted">SIT</Badge> {s.sit.name}{" "}
+          <span className="muted mono nowrap">
+            {s.sit.position} · {s.sit.weekProjected?.toFixed(1)} PROJ
+          </span>
+        </div>
+        {s.uncertain && (
+          <div className="swap-if small">
+            <strong>Only if he's cleared to play.</strong>{" "}
+            {s.start.kickoff ? `Decide by kickoff, ${formatKickoff(s.start.kickoff)}.` : "Check his status first."}
+            {s.fallback ? (
+              <>
+                {" "}
+                If not, start <strong>{s.fallback.start.name}</strong>{" "}
+                <span className="mono nowrap">
+                  {s.fallback.start.position} · {s.fallback.start.weekProjected?.toFixed(1)} PROJ · +
+                  {s.fallback.gain.toFixed(1)}
+                </span>{" "}
+                instead.
+              </>
+            ) : (
+              ` If not, keep ${s.sit.name} in.`
+            )}
+          </div>
+        )}
       </div>
-      <div>
-        <Badge tone="muted">SIT</Badge> {s.sit.name}{" "}
-        <span className="muted mono">
-          {s.sit.position} · {s.sit.weekProjected?.toFixed(1)} PROJ
-        </span>
-      </div>
+      {/* "+8.4", or "up to +8.4" when it depends on him playing. */}
+      <strong className="mono swap-gain">
+        {s.uncertain && <span className="muted small">UP TO </span>}+{s.gain.toFixed(1)}
+      </strong>
     </li>
   );
 }
@@ -48,6 +75,11 @@ export default function LineupCheck({ advice, state }: { advice: boolean; state:
   // doesn't appear: the check itself is the important part.
   const adviceData = useApi<LineupAdviceResponse>("/api/lineup-advice").data;
   const swaps = adviceData?.swaps ?? [];
+  // Only say "nothing to change" when we actually checked for a better
+  // lineup and found none: advice ON, loaded, and no swaps. With advice OFF
+  // (or still loading, or failed) we just don't know, so we don't claim it.
+  const showSwaps = advice && swaps.length > 0;
+  const noBetterLineup = advice && adviceData !== undefined && swaps.length === 0;
 
   // Loading and error states still get a card, so the page layout doesn't
   // jump around while data arrives.
@@ -82,8 +114,11 @@ export default function LineupCheck({ advice, state }: { advice: boolean; state:
   return (
     <Card title={TITLE} note={note} tone={issues === 0 ? "ok" : "danger"} area="fix">
       {staleWarning}
-      {/* Empty state: nothing to fix. */}
-      {issues === 0 && <p className="all-clear">All starters active. Nothing to change.</p>}
+      {/* Empty state: nothing to fix. "Nothing to change" only when no swap
+          is shown AND we really checked (see noBetterLineup above). */}
+      {issues === 0 && (
+        <p className="all-clear">All starters active.{noBetterLineup && " Nothing to change."}</p>
+      )}
 
       {/* `role="alert"` tells screen readers this is important. */}
       {issues > 0 && (
@@ -116,7 +151,7 @@ export default function LineupCheck({ advice, state }: { advice: boolean; state:
 
       {/* Step 7: start/sit advice, only with the ADVICE switch on. Nothing
           shown when there's no better lineup (no need to say so). */}
-      {advice && swaps.length > 0 && (
+      {showSwaps && (
         <>
           <h3 className="subhead">Lineup swaps</h3>
           <ul className="rows">
