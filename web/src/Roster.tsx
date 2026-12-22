@@ -32,6 +32,18 @@ function formatRefreshed(iso: string): string {
   });
 }
 
+// " Sun" always, " 1:00 PM" only on wider screens. formatKickoff gives
+// "Sun 1:00 PM"; split(" ") cuts it at the spaces (same as Python's split).
+function KickoffShort({ iso }: { iso: string }) {
+  const [day, ...time] = formatKickoff(iso).split(" ");
+  return (
+    <>
+      {` ${day}`}
+      <span className="hide-narrow"> {time.join(" ")}</span>
+    </>
+  );
+}
+
 // One table row. Pulled out into its own component so the main function
 // stays readable (like splitting a long Python function into helpers).
 function PlayerRow({ p, currentWeek }: { p: RosterRow; currentWeek: number | null }) {
@@ -56,12 +68,15 @@ function PlayerRow({ p, currentWeek }: { p: RosterRow; currentWeek: number | nul
           </span>
         )}
       </td>
-      {/* "FA" = free agent: released, not on any NFL team */}
-      <td className="mono">{p.nflTeam ?? "FA"}</td>
-      {/* "@ NYG Sun 1:00 PM", or "—" on a bye */}
-      <td className="muted mono">
+      {/* "FA" = free agent: released, not on any NFL team. Hidden on a phone
+          (hide-narrow) so the Value column fits without sideways scrolling. */}
+      <td className="mono hide-narrow">{p.nflTeam ?? "FA"}</td>
+      {/* "@ NYG Sun 1:00 PM", or "—" on a bye. On a phone just "@ NYG Sun":
+          the time is hidden (hide-narrow) and the cell never wraps, so rows
+          stay one line tall instead of four. */}
+      <td className="muted mono nowrap">
         {formatOpponent(p)}
-        {p.kickoff && ` ${formatKickoff(p.kickoff)}`}
+        {p.kickoff && <KickoffShort iso={p.kickoff} />}
       </td>
       {/* hide-narrow: this column is dropped on phone screens (index.css) */}
       <td className="hide-narrow muted mono num">{p.byeWeek ?? "—"}</td>
@@ -120,7 +135,7 @@ export default function Roster() {
             <tr>
               <th>Pos</th>
               <th>Player</th>
-              <th>NFL</th>
+              <th className="hide-narrow">NFL</th>
               <th>This week</th>
               <th className="hide-narrow num">Bye</th>
               <th className="hide-narrow num" title="Expected fantasy points per game">PPG</th>
